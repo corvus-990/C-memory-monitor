@@ -9,7 +9,7 @@
 #include <sys/syscall.h>
 #include <stdarg.h>
 #define BUMP_ALLOC 4096
-#define HASH_SIZE 51200
+#define HASH_SIZE 51200 
 #define M 0
 #define F 1
 #define R 2
@@ -73,15 +73,23 @@ void __attribute__((constructor)) initialize(){
 /* Insertion of allocations to the hash table */
 int hash_insert(mem_log *log){
   int slot=((uintptr_t)(log->ptr)) % HASH_SIZE;
+  int init = slot;
   do{
     if(hash_t[slot].ptr==NULL){
       hash_t[slot]=(*log);
       return 0;
     }
-    if(slot+1==HASH_SIZE)
+    if(slot+1==HASH_SIZE){
       slot=0;
+      if (slot == init){
+        return -1;
+      }
+    }
     else{
       slot++;
+      if(slot == init){
+        return -1;
+      }
     }
   }while(slot<HASH_SIZE);
   return -1;
@@ -107,7 +115,7 @@ int hash_del(mem_log *log){
           slot++;
           search++;
         }
-        if(search==4095)
+        if(search==HASH_SIZE)
           return -1;
       }while(slot<HASH_SIZE);
       return -1;
@@ -125,7 +133,7 @@ int hash_del(mem_log *log){
           slot++;
           search++;
         }
-        if(search==4095)
+        if(search==HASH_SIZE)
           return -1;
       }while(slot<HASH_SIZE);
       return -1;
