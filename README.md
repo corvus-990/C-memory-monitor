@@ -42,8 +42,10 @@ MM_FREE=1 LD_PRELOAD=./mem_leak.so ./your_program
 All output is written to stderr, so it can be kept apart from the program's own output:
 
 ```sh
-LD_PRELOAD=./mem_leak.so ./your_program 2> trace.log
+MM_LOG=1 LD_PRELOAD=./mem_leak.so ./your_program 2> trace.log
 ```
+
+**MM_LOG is an environment variable that is optionally declared, MM_LOG=1 will print all logs to stderr and MM_LOG=0 or no declaration will by default not print the logs but will still print found leaks and freed leaks (if enabled)**
 
 ## Example
 
@@ -51,7 +53,7 @@ LD_PRELOAD=./mem_leak.so ./your_program 2> trace.log
 
 ```sh
 gcc -o leaky examples/leaky.c
-LD_PRELOAD=./mem_leak.so ./leaky
+MM_LOG=1 LD_PRELOAD=./mem_leak.so ./leaky
 ```
 
 ```text
@@ -75,7 +77,7 @@ Total leaked bytes: 20B
 With the `MM_FREE=1`, the same report is followed by the cleanup:
 
 ```sh
-MM_FREE=1 LD_PRELOAD=./mem_leak.so ./leaky 
+MM_LOG=1 MM_FREE=1 LD_PRELOAD=./mem_leak.so ./leaky 
 ```
 
 ```text

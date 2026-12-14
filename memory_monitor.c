@@ -34,6 +34,7 @@ static bool stdlib_exit_initialize;
 static bool syscall_exit_initialize;
 static bool mem_leak_disable;
 static bool free_mem;
+static bool log_mem;
 
 /* Hash table initialisation in .data segment to keep tracks of allocations */
 static mem_log hash_t[HASH_SIZE];
@@ -51,16 +52,27 @@ void *calloc(size_t,size_t);
 
 /* first operations the program executes */
 void __attribute__((constructor)) initialize(){
-  char *env = getenv("MM_FREE");
+  char *free = getenv("MM_FREE");
+  char *log = getenv("MM_LOG");
  
-  if(env){
-    if(strcmp(env, "1") == 0){
+  if(free){
+    if(strcmp(free, "1") == 0){
       free_mem = true;
     }else{
       free_mem = false;
     }
   }else{
     free_mem = false;
+  }
+
+  if(log){
+    if(strcmp(log, "1") == 0){
+      log_mem = true;
+    }else{
+      log_mem = false;
+    }
+  }else{
+    log_mem = false;
   }
 
 
@@ -204,7 +216,11 @@ void *malloc(size_t size)
   malloc_log.user_size=size;
   malloc_log.ptr=ptr;
   hash_insert(&malloc_log);
-  custom_write(&malloc_log);
+
+  if(log_mem){
+    custom_write(&malloc_log);
+  }
+
   return ptr;
 }
 
@@ -218,7 +234,11 @@ void free(void *ptr){
     free_initialize=0;
   }
   hash_del(&free_log);
-  custom_write(&free_log);
+
+  if(log_mem){
+    custom_write(&free_log);
+  }
+
   return real_free(ptr);
 }
 
@@ -237,7 +257,11 @@ void *realloc(void *ptr,size_t bytes){
     realloc_log.ptr=ret_ptr;
     realloc_log.mode=M;
     hash_insert(&realloc_log);
-    custom_write(&realloc_log);
+
+    if(log_mem){
+      custom_write(&realloc_log);
+    }
+
     return ret_ptr;
   }
   else if(bytes==0){
@@ -245,7 +269,11 @@ void *realloc(void *ptr,size_t bytes){
     realloc_log.ptr=ptr;
     realloc_log.mode=F;
     hash_del(&realloc_log);
-    custom_write(&realloc_log);
+
+    if(log_mem){
+      custom_write(&realloc_log);
+    }
+
     return ret_ptr;
   }
   else{
@@ -255,7 +283,11 @@ void *realloc(void *ptr,size_t bytes){
     realloc_log.old_ptr=ptr;
     hash_del(&realloc_log);
     hash_insert(&realloc_log);
-    custom_write(&realloc_log);
+
+    if(log_mem){
+      custom_write(&realloc_log);
+    }
+
     return ret_ptr;
   }
 }
@@ -279,7 +311,11 @@ void *calloc(size_t blocks,size_t bytes){
   calloc_log.user_size=blocks*bytes;
   calloc_log.ptr=ret_user;
   hash_insert(&calloc_log);
-  custom_write(&calloc_log);
+
+  if(log_mem){
+    custom_write(&calloc_log);
+  }
+
   return ret_user;
 }
 
