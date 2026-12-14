@@ -8,6 +8,8 @@
 #include <stdint.h>
 #include <sys/syscall.h>
 #include <stdarg.h>
+#include <fcntl.h>
+#include <libgen.h>
 #define BUMP_ALLOC 4096
 #define HASH_SIZE 51200 
 #define M 0
@@ -33,8 +35,13 @@ static bool unistd_exit_initialize;
 static bool stdlib_exit_initialize;
 static bool syscall_exit_initialize;
 static bool mem_leak_disable;
+
+//Static Variables for environment variables (logs and free)
 static bool free_mem;
 static bool log_mem;
+
+//file descriptor of the log file
+static int fd;
 
 /* Hash table initialisation in .data segment to keep tracks of allocations */
 static mem_log hash_t[HASH_SIZE];
@@ -51,7 +58,7 @@ void *calloc(size_t,size_t);
 
 
 /* first operations the program executes */
-void __attribute__((constructor)) initialize(){
+void __attribute__((constructor)) initialize(int argc, char *argv[]){
   char *free = getenv("MM_FREE");
   char *log = getenv("MM_LOG");
  
@@ -68,6 +75,25 @@ void __attribute__((constructor)) initialize(){
   if(log){
     if(strcmp(log, "1") == 0){
       log_mem = true;
+
+      pid_t pid = getpid();
+      char program_name[strlen(basename(argv[0]))];
+      strcpy(program_name, basename(argv[0]));
+
+      int size = strlen(basename(argv[0])) + 6;
+      char tmpChar[2];
+      size += snprintf(tmpChar, 2, "%d",pid);
+
+      char file_name[size];
+      snprintf(file_name, size, "%s_%d.log", program_name, pid);
+
+      /*
+       *S_IRWXU: file owner has read, write and execute permission. 
+       *O_CREAT: if the path is nonexistant than create the file.
+       *O_RDWR: file access mode for read/write.
+      */
+      fd = open(file_name, O_RDWR | O_CREAT, S_IRWXU);
+
     }else{
       log_mem = false;
     }
@@ -163,36 +189,36 @@ void custom_write(mem_log *log)
   if(log->mode==M){
     size_t bytes_char=snprintf(bytes_allocated,14,"%zu",log->user_size);
     uintptr_t memaddr_size=snprintf(memaddr_name,17,"%p",log->ptr);
-    write(2,"[MALLOC ]\t",10);
-    write(2,memaddr_name,memaddr_size);
-    write(2,"\t",1);
-    write(2,bytes_allocated,bytes_char);
-    write(2," Bytes\n",7);
+    write(fd,"[MALLOC ]\t",10);
+    write(fd,memaddr_name,memaddr_size);
+    write(fd,"\t",1);
+    write(fd,bytes_allocated,bytes_char);
+    write(fd," Bytes\n",7);
   }
   else if(log->mode==F){
     uintptr_t memaddr_size=snprintf(memaddr_name,17,"%p",log->ptr);
-    write(2,"[FREE   ]\t",10);
-    write(2,memaddr_name,memaddr_size);
-    write(2,"\n",1);
+    write(fd,"[FREE   ]\t",10);
+    write(fd,memaddr_name,memaddr_size);
+    write(fd,"\n",1);
   }else if(log->mode==R){
     uintptr_t memaddr_size=snprintf(memaddr_name,17,"%p",log->ptr);
     uintptr_t memaddr_oldname_size=snprintf(memaddr_oldname,17,"%p",log->old_ptr);
     size_t bytes_size=snprintf(bytes_allocated,14,"%zu",log->user_size);
-    write(2,"[REALLOC]\t",10);
-    write(2,memaddr_oldname,memaddr_oldname_size);
-    write(2," -> ",4);
-    write(2,memaddr_name,memaddr_size);
-    write(2,"\t(",2);
-    write(2,bytes_allocated,bytes_size);
-    write(2," Bytes)\n",8);
+    write(fd,"[REALLOC]\t",10);
+    write(fd,memaddr_oldname,memaddr_oldname_size);
+    write(fd," -> ",4);
+    write(fd,memaddr_name,memaddr_size);
+    write(fd,"\t(",2);
+    write(fd,bytes_allocated,bytes_size);
+    write(fd," Bytes)\n",8);
   }else if(log->mode==C){
     uintptr_t memaddr_size=snprintf(memaddr_name,17,"%p",log->ptr);
     size_t bytes_size=snprintf(bytes_allocated,14,"%zu",log->user_size);
-    write(2,"[CALLOC ]\t",10);
-    write(2,memaddr_name,memaddr_size);
-    write(2,"\t",1);
-    write(2,bytes_allocated,bytes_size);
-    write(2," Bytes\n",7);
+    write(fd,"[CALLOC ]\t",10);
+    write(fd,memaddr_name,memaddr_size);
+    write(fd,"\t",1);
+    write(fd,bytes_allocated,bytes_size);
+    write(fd," Bytes\n",7);
   }
 }
 

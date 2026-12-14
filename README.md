@@ -39,10 +39,10 @@ To also free the leaked blocks at exit, set the environment variable `MM_FREE=1`
 MM_FREE=1 LD_PRELOAD=./mem_leak.so ./your_program 
 ```
 
-All output is written to stderr, so it can be kept apart from the program's own output:
+All output is written to a file named after the target program's name followed by its pid (eg. ```text <name_pid.log>```), so it can be kept apart from the program's own output:
 
 ```sh
-MM_LOG=1 LD_PRELOAD=./mem_leak.so ./your_program 2> trace.log
+MM_LOG=1 LD_PRELOAD=./mem_leak.so ./your_program 
 ```
 
 **MM_LOG is an environment variable that is optionally declared, MM_LOG=1 will print all logs to stderr and MM_LOG=0 or no declaration will by default not print the logs but will still print found leaks and freed leaks (if enabled)**
