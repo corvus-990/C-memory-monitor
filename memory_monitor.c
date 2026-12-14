@@ -77,7 +77,7 @@ void __attribute__((constructor)) initialize(int argc, char *argv[]){
       log_mem = true;
 
       pid_t pid = getpid();
-      char program_name[strlen(basename(argv[0]))];
+      char program_name[strlen(basename(argv[0])) + 1];
       strcpy(program_name, basename(argv[0]));
 
       int size = strlen(basename(argv[0])) + 6;
@@ -88,11 +88,11 @@ void __attribute__((constructor)) initialize(int argc, char *argv[]){
       snprintf(file_name, size, "%s_%d.log", program_name, pid);
 
       /*
-       *S_IRWXU: file owner has read, write and execute permission. 
+       *S_IWUSR | S_IRUSR: has read, write permission. 
        *O_CREAT: if the path is nonexistant than create the file.
        *O_RDWR: file access mode for read/write.
       */
-      fd = open(file_name, O_RDWR | O_CREAT, S_IRWXU);
+      fd = open(file_name, O_RDWR | O_CREAT, S_IWUSR | S_IRUSR);
 
     }else{
       log_mem = false;
