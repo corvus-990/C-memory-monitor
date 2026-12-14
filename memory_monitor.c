@@ -92,7 +92,12 @@ void __attribute__((constructor)) initialize(int argc, char *argv[]){
        *O_CREAT: if the path is nonexistant than create the file.
        *O_RDWR: file access mode for read/write.
       */
-      fd = open(file_name, O_RDWR | O_CREAT, S_IWUSR | S_IRUSR);
+      fd = open(file_name, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, S_IWUSR | S_IRUSR);
+      if(fd == -1){
+        char *error = "\033[33m* Failed to create log file, proceeding with disabled log mode\033[0m\n";
+        write(2,error, strlen(error));
+        log_mem = false;
+      }
 
     }else{
       log_mem = false;
