@@ -59,8 +59,8 @@ void *calloc(size_t,size_t);
 
 /* first operations the program executes */
 void __attribute__((constructor)) initialize(int argc, char *argv[]){
-  char *free = getenv("MM_FREE");
-  char *log = getenv("MM_LOG");
+  char *env_free = getenv("MM_FREE");
+  char *env_log = getenv("MM_LOG");
  
   if(free){
     if(strcmp(free, "1") == 0){
@@ -72,33 +72,32 @@ void __attribute__((constructor)) initialize(int argc, char *argv[]){
     free_mem = false;
   }
 
+  pid_t pid = getpid();
+  char program_name[strlen(basename(argv[0])) + 1];
+  strcpy(program_name, basename(argv[0]));
+
+  int size = strlen(basename(argv[0])) + 6;
+  char tmpChar[2];
+  size += snprintf(tmpChar, 2, "%d",pid);
+
+  char file_name[size];
+  snprintf(file_name, size, "%s_%d.log", program_name, pid);
+
+  /*
+    *S_IWUSR | S_IRUSR: has read, write permission. 
+    *O_CREAT: if the path is nonexistant than create the file.
+    *O_RDWR: file access mode for read/write.
+  */
+  fd = open(file_name, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, S_IWUSR | S_IRUSR);
+  if(fd == -1){
+    char *error = "\033[33m* Failed to create log file, all logging will be done on stderr\033[0m\n";
+    write(2,error, strlen(error));
+    fd = 2;
+  }
+
   if(log){
     if(strcmp(log, "1") == 0){
       log_mem = true;
-
-      pid_t pid = getpid();
-      char program_name[strlen(basename(argv[0])) + 1];
-      strcpy(program_name, basename(argv[0]));
-
-      int size = strlen(basename(argv[0])) + 6;
-      char tmpChar[2];
-      size += snprintf(tmpChar, 2, "%d",pid);
-
-      char file_name[size];
-      snprintf(file_name, size, "%s_%d.log", program_name, pid);
-
-      /*
-       *S_IWUSR | S_IRUSR: has read, write permission. 
-       *O_CREAT: if the path is nonexistant than create the file.
-       *O_RDWR: file access mode for read/write.
-      */
-      fd = open(file_name, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, S_IWUSR | S_IRUSR);
-      if(fd == -1){
-        char *error = "\033[33m* Failed to create log file, proceeding with disabled log mode\033[0m\n";
-        write(2,error, strlen(error));
-        log_mem = false;
-      }
-
     }else{
       log_mem = false;
     }
@@ -107,7 +106,7 @@ void __attribute__((constructor)) initialize(int argc, char *argv[]){
   }
 
 
-  static mem_log init_log={0,NULL,1,NULL};
+  mem_log init_log={0,NULL,1,NULL};
   for(int i=0;i<HASH_SIZE;i++){
     hash_t[i]=init_log;
   }
@@ -193,7 +192,7 @@ void custom_write(mem_log *log)
   static char memaddr_oldname[17];
   if(log->mode==M){
     size_t bytes_char=snprintf(bytes_allocated,14,"%zu",log->user_size);
-    uintptr_t memaddr_size=snprintf(memaddr_name,17,"%p",log->ptr);
+    int memaddr_size=snprintf(memaddr_name,17,"%p",log->ptr);
     write(fd,"[MALLOC ]\t",10);
     write(fd,memaddr_name,memaddr_size);
     write(fd,"\t",1);
@@ -201,13 +200,13 @@ void custom_write(mem_log *log)
     write(fd," Bytes\n",7);
   }
   else if(log->mode==F){
-    uintptr_t memaddr_size=snprintf(memaddr_name,17,"%p",log->ptr);
+    int memaddr_size=snprintf(memaddr_name,17,"%p",log->ptr);
     write(fd,"[FREE   ]\t",10);
     write(fd,memaddr_name,memaddr_size);
     write(fd,"\n",1);
   }else if(log->mode==R){
-    uintptr_t memaddr_size=snprintf(memaddr_name,17,"%p",log->ptr);
-    uintptr_t memaddr_oldname_size=snprintf(memaddr_oldname,17,"%p",log->old_ptr);
+    int memaddr_size=snprintf(memaddr_name,17,"%p",log->ptr);
+    int memaddr_oldname_size=snprintf(memaddr_oldname,17,"%p",log->old_ptr);
     size_t bytes_size=snprintf(bytes_allocated,14,"%zu",log->user_size);
     write(fd,"[REALLOC]\t",10);
     write(fd,memaddr_oldname,memaddr_oldname_size);
@@ -217,7 +216,7 @@ void custom_write(mem_log *log)
     write(fd,bytes_allocated,bytes_size);
     write(fd," Bytes)\n",8);
   }else if(log->mode==C){
-    uintptr_t memaddr_size=snprintf(memaddr_name,17,"%p",log->ptr);
+    int memaddr_size=snprintf(memaddr_name,17,"%p",log->ptr);
     size_t bytes_size=snprintf(bytes_allocated,14,"%zu",log->user_size);
     write(fd,"[CALLOC ]\t",10);
     write(fd,memaddr_name,memaddr_size);
@@ -353,8 +352,13 @@ void *calloc(size_t blocks,size_t bytes){
 /* Function that handles memory leaks prompts */
 void call_mem_leak(void){
   if(!mem_leak_disable){
-    char *title="\n\n-------MEMORY LEAKS-------\n";
-    write(2,title,strlen(title));
+    if(log_mem){
+      char *title="\n\n-------MEMORY LEAKS-------\n";
+      write(fd,title,strlen(title));
+    }else{
+      char *title="-------MEMORY LEAKS-------\n";
+      write(fd,title,strlen(title));
+    }
     int size_a;
     int size_s;
     char buffer_addr[17];
@@ -368,11 +372,11 @@ void call_mem_leak(void){
         size_a=snprintf(buffer_addr,17,"%p",hash_t[i].ptr);
         size_s=snprintf(buffer_size,14,"%zu",hash_t[i].user_size);
         total_leaked_bytes_add+=hash_t[i].user_size;
-        write(2,leak,strlen(leak));
-        write(2,buffer_addr,size_a);
-        write(2,"\t(",2);
-        write(2,buffer_size,size_s);
-        write(2," Bytes)\n",8);
+        write(fd,leak,strlen(leak));
+        write(fd,buffer_addr,size_a);
+        write(fd,"\t(",2);
+        write(fd,buffer_size,size_s);
+        write(fd," Bytes)\n",8);
         leaks++;
       }
     }
@@ -380,10 +384,10 @@ void call_mem_leak(void){
     if(leaks==0){
       write(2,"\nTotal leaked bytes: 0B\n",23);
     }else{
-      write(2,"Total leaked bytes: ",20);
+      write(fd,"Total leaked bytes: ",20);
       int bytes_leaked_total=snprintf(total_leaked_bytes,14,"%zu",total_leaked_bytes_add);
-      write(2,total_leaked_bytes,bytes_leaked_total);
-      write(2,"B\n",2);
+      write(fd,total_leaked_bytes,bytes_leaked_total);
+      write(fd,"B\n",2);
     }
 
 
@@ -394,7 +398,7 @@ void call_mem_leak(void){
          static bool runOnce = false;
          if(hash_t[i].ptr!=NULL){
             if(!runOnce){
-                write(2,"\n--ALL LEAKS FREED--\n",21);
+                write(fd,"\n--ALL LEAKS FREED--\n",21);
                 runOnce = true;
                 runOnceStack = true;
             }
@@ -402,10 +406,10 @@ void call_mem_leak(void){
          }
       }
        if(runOnceStack){
-            write(2,"Total freed bytes: ",19);
+            write(fd,"Total freed bytes: ",19);
             size_t bytes_leaked_total=snprintf(total_leaked_bytes,14,"%zu",total_leaked_bytes_add);
-            write(2,total_leaked_bytes,bytes_leaked_total);
-            write(2,"B\n",2);
+            write(fd,total_leaked_bytes,bytes_leaked_total);
+            write(fd,"B\n",2);
         }
     }
   }
