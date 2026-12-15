@@ -19,6 +19,7 @@
 
 /* initialising the memory log structure, all logs are made out of it */
 typedef struct{
+  bool tomb;
   size_t user_size;
   void *ptr;
   unsigned mode;
@@ -62,8 +63,8 @@ void __attribute__((constructor)) initialize(int argc, char *argv[]){
   char *env_free = getenv("MM_FREE");
   char *env_log = getenv("MM_LOG");
  
-  if(free){
-    if(strcmp(free, "1") == 0){
+  if(env_free){
+    if(strcmp(env_free, "1") == 0){
       free_mem = true;
     }else{
       free_mem = false;
@@ -95,8 +96,8 @@ void __attribute__((constructor)) initialize(int argc, char *argv[]){
     fd = 2;
   }
 
-  if(log){
-    if(strcmp(log, "1") == 0){
+  if(env_log){
+    if(strcmp(env_log, "1") == 0){
       log_mem = true;
     }else{
       log_mem = false;
@@ -106,7 +107,7 @@ void __attribute__((constructor)) initialize(int argc, char *argv[]){
   }
 
 
-  mem_log init_log={0,NULL,1,NULL};
+  mem_log init_log={false,0,NULL,1,NULL};
   for(int i=0;i<HASH_SIZE;i++){
     hash_t[i]=init_log;
   }
@@ -139,44 +140,52 @@ int hash_insert(mem_log *log){
 
 /* Deletion of allocations in the hash table and in memory */
 int hash_del(mem_log *log){
-  int slot;
+  unsigned slot;
   unsigned search;
   search=0;
-  if(log->ptr!=NULL){
-    if(log->old_ptr==NULL){
+  if(log->ptr != NULL){
+    if(log->old_ptr == NULL){
       slot=((uintptr_t)(log->ptr)) % HASH_SIZE;
       do{
-        if(hash_t[slot].ptr==log->ptr){
-          hash_t[slot].ptr=NULL;
+        if(hash_t[slot].ptr == log->ptr){
+          hash_t[slot].tomb = true;
+          hash_t[slot].ptr = NULL;
           return 0;
         }
-        if(slot+1==HASH_SIZE){
+        if(slot+1 == HASH_SIZE){
           slot=0;
           search++;
         }else{
           slot++;
           search++;
         }
-        if(search==HASH_SIZE)
+
+        if(!hash_t[slot].tomb && hash_t[slot].ptr == NULL || search == HASH_SIZE){
           return -1;
+        }
+        
       }while(slot<HASH_SIZE);
       return -1;
     }else{
       slot=((uintptr_t)(log->old_ptr)) % HASH_SIZE;
       do{
-        if(hash_t[slot].ptr==log->old_ptr){
-          hash_t[slot].ptr=NULL;
+        if(hash_t[slot].ptr == log->old_ptr){
+          hash_t[slot].tomb = true;
+          hash_t[slot].ptr = NULL;
           return 0;
         }
-        if(slot+1==HASH_SIZE){
+        if(slot+1 == HASH_SIZE){
           slot=0;
           search++;
         }else{
           slot++;
           search++;
         }
-        if(search==HASH_SIZE)
+
+        if(!hash_t[slot].tomb && hash_t[slot].ptr == NULL || search == HASH_SIZE){
           return -1;
+        }
+
       }while(slot<HASH_SIZE);
       return -1;
     }
@@ -229,7 +238,7 @@ void custom_write(mem_log *log)
 /* Malloc function wrapper */
 void *malloc(size_t size)
 {
-  mem_log malloc_log={0,NULL,M,NULL};
+  mem_log malloc_log={false,0,NULL,M,NULL};
   if(malloc_initialize || free_initialize || realloc_initialize || calloc_initialize || unistd_exit_initialize || stdlib_exit_initialize || syscall_exit_initialize){
     static char buffer [BUMP_ALLOC];
     static int offset;
@@ -256,7 +265,7 @@ void *malloc(size_t size)
 
 /* Free function wrapper */
 void free(void *ptr){
-  mem_log free_log={0,NULL,F,NULL};
+  mem_log free_log={true,0,NULL,F,NULL};
   free_log.ptr=ptr;
   if(!real_free){
     free_initialize=1;
@@ -281,8 +290,8 @@ void *realloc(void *ptr,size_t bytes){
     realloc_initialize=0;
   }
   void *ret_ptr=real_realloc(ptr,bytes);
-  static mem_log realloc_log={0,NULL,R,NULL};
-  if(ptr==NULL){
+  static mem_log realloc_log={false,0,NULL,R,NULL};
+  if(ptr == NULL){
     realloc_log.user_size=bytes;
     realloc_log.ptr=ret_ptr;
     realloc_log.mode=M;
@@ -324,7 +333,7 @@ void *realloc(void *ptr,size_t bytes){
 
 /* Calloc function wrapper */
 void *calloc(size_t blocks,size_t bytes){
-  static mem_log calloc_log={0,NULL,C,NULL};
+  static mem_log calloc_log={false,0,NULL,C,NULL};
   if(calloc_initialize || realloc_initialize || free_initialize || malloc_initialize || unistd_exit_initialize || stdlib_exit_initialize || syscall_exit_initialize){
     static char bump_alloc[BUMP_ALLOC];
     static int offset;
