@@ -160,7 +160,7 @@ int hash_del(mem_log *log){
           search++;
         }
 
-        if(!hash_t[slot].tomb && hash_t[slot].ptr == NULL || search == HASH_SIZE){
+        if((!hash_t[slot].tomb && hash_t[slot].ptr == NULL) || search == HASH_SIZE){
           return -1;
         }
         
@@ -182,7 +182,7 @@ int hash_del(mem_log *log){
           search++;
         }
 
-        if(!hash_t[slot].tomb && hash_t[slot].ptr == NULL || search == HASH_SIZE){
+        if((!hash_t[slot].tomb && hash_t[slot].ptr == NULL) || search == HASH_SIZE){
           return -1;
         }
 
