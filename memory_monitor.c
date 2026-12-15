@@ -47,6 +47,9 @@ static int fd;
 /* Hash table initialisation in .data segment to keep tracks of allocations */
 static mem_log hash_t[HASH_SIZE];
 
+/*True when the hash table is full*/
+static bool hashtable_full = false;
+
 /* dlsym real function pointers declaractions */
 void *(*real_malloc)(size_t)=NULL;
 void (*real_free)(void *)=NULL;
@@ -115,6 +118,10 @@ void __attribute__((constructor)) initialize(int argc, char *argv[]){
 
 /* Insertion of allocations to the hash table */
 int hash_insert(mem_log *log){
+  if(hashtable_full){
+    return -1;
+  }
+
   int slot=((uintptr_t)(log->ptr)) % HASH_SIZE;
   int init = slot;
   do{
@@ -124,13 +131,15 @@ int hash_insert(mem_log *log){
     }
     if(slot+1==HASH_SIZE){
       slot=0;
-      if (slot == init){
+      if(slot == init){
+        hashtable_full = true;
         return -1;
       }
     }
     else{
       slot++;
       if(slot == init){
+        hashtable_full = true;
         return -1;
       }
     }
@@ -150,12 +159,14 @@ int hash_del(mem_log *log){
         if(hash_t[slot].ptr == log->ptr){
           hash_t[slot].tomb = true;
           hash_t[slot].ptr = NULL;
+          hashtable_full = false;
           return 0;
         }
-        if(slot+1 == HASH_SIZE){
-          slot=0;
+        else if(slot+1 == HASH_SIZE){
+          slot = 0;
           search++;
-        }else{
+        }
+        else{
           slot++;
           search++;
         }
@@ -172,12 +183,14 @@ int hash_del(mem_log *log){
         if(hash_t[slot].ptr == log->old_ptr){
           hash_t[slot].tomb = true;
           hash_t[slot].ptr = NULL;
+          hashtable_full = false;
           return 0;
         }
-        if(slot+1 == HASH_SIZE){
+        else if(slot+1 == HASH_SIZE){
           slot=0;
           search++;
-        }else{
+        }
+        else{
           slot++;
           search++;
         }
