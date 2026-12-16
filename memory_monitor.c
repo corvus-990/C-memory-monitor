@@ -108,12 +108,6 @@ void __attribute__((constructor)) initialize(int argc, char *argv[]){
   }else{
     log_mem = false;
   }
-
-
-  mem_log init_log={false,0,NULL,1,NULL};
-  for(int i=0;i<HASH_SIZE;i++){
-    hash_t[i]=init_log;
-  }
 }
 
 /* Insertion of allocations to the hash table */
@@ -428,7 +422,7 @@ void call_mem_leak(void){
     }
 
     if(leaks==0){
-      write(fd,"\nTotal leaked bytes: 0B\n",23);
+      write(fd,"\nTotal leaked bytes: 0B\n",24);
     }else{
       write(fd,"Total leaked bytes: ",20);
       int bytes_leaked_total=snprintf(total_leaked_bytes,14,"%zu",total_leaked_bytes_add);
