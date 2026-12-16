@@ -26,6 +26,14 @@ typedef struct{
   void *old_ptr;
 }mem_log;
 
+
+/* Bump allocator free guardrail (made so that free never tries to free whatever dlsym allocates because otherwise it will crash the program.) 
+ * ##REMEMBER: dlsym allocates in the .data segment and you cant free stuff that is in .data##*/
+typedef struct{
+  bool init;
+  void *bump_allocator_address;
+}dlsym_free_guard;
+
 /* All static variabes declaratioins made to let dlsym first allocate data in the bump allocator instead of triggering an infinite*
  * recursion using malloc. For each first time getting called for any of these functions, it never goes back to it again.       */
 static bool malloc_initialize;
@@ -54,16 +62,28 @@ static bool hashtable_full = false;
 static uint8_t bump_malloc[BUMP_ALLOC];
 static uint8_t bump_calloc[BUMP_ALLOC];
 
+/*initialization of guardrail variables to avoid freeing what dlsym allocates*/
+static dlsym_free_guard avoid_freeing_dlsym_malloc;
+static dlsym_free_guard avoid_freeing_dlsym_calloc;
 
 /* dlsym real function pointers declaractions */
-void *(*real_malloc)(size_t)=NULL;
-void (*real_free)(void *)=NULL;
-void *(*real_realloc)(void*,size_t)=NULL;
-void *(*real_calloc)(size_t,size_t)=NULL;
-void (*real_uniExit)(int)=NULL;
-void (*real_stdExit)(int)=NULL;
-long (*real_syscall)(long,...)=NULL;
+static void *(*real_malloc)(size_t)=NULL;
+static void (*real_free)(void *)=NULL;
+static void *(*real_realloc)(void*,size_t)=NULL;
+static void *(*real_calloc)(size_t,size_t)=NULL;
+static void (*real_uniExit)(int)=NULL;
+static void (*real_stdExit)(int)=NULL;
+static long (*real_syscall)(long,...)=NULL;
+
+/*All intercepted functions declarations*/
+void *malloc(size_t);
 void *calloc(size_t,size_t);
+void *realloc(void *, size_t);
+void free(void *);
+void _exit(int);
+void _Exit(int);
+long syscall(long, ...);
+
 
 
 /* first operations the program executes */
@@ -253,9 +273,13 @@ void *malloc(size_t bytes)
   mem_log malloc_log={false,0,NULL,M,NULL};
   if(malloc_initialize || free_initialize || realloc_initialize || calloc_initialize || unistd_exit_initialize || stdlib_exit_initialize || syscall_exit_initialize){
     static int offset;
-    void *ptr=&bump_malloc[offset];
+    void *send=&bump_malloc[offset];
+    
+    avoid_freeing_dlsym_malloc.init = 1;
+    avoid_freeing_dlsym_malloc.bump_allocator_address = send;
+
     offset+=bytes;
-    return ptr;
+    return send;
   }
   if(!real_malloc){
       malloc_initialize=1;
@@ -284,6 +308,20 @@ void *malloc(size_t bytes)
 
 /* Free function wrapper */
 void free(void *ptr){
+  /*Checking whether the address is from the bump allocator*/
+  if(avoid_freeing_dlsym_malloc.init == 1){
+    if(avoid_freeing_dlsym_malloc.bump_allocator_address == ptr){
+      return;
+    }
+  }
+
+  if(avoid_freeing_dlsym_calloc.init == 1){
+    if(avoid_freeing_dlsym_calloc.bump_allocator_address == ptr){
+      return;
+    }
+  }
+  /***********************************************************/
+
   mem_log free_log={true,0,NULL,F,NULL};
   free_log.ptr=ptr;
   if(!real_free){
@@ -364,6 +402,10 @@ void *calloc(size_t blocks,size_t bytes){
   if(calloc_initialize || realloc_initialize || free_initialize || malloc_initialize || unistd_exit_initialize || stdlib_exit_initialize || syscall_exit_initialize){
     static int offset;
     void *send=&bump_calloc[offset];
+
+    avoid_freeing_dlsym_calloc.init = 1;
+    avoid_freeing_dlsym_calloc.bump_allocator_address = send;
+
     offset+=(int)(bytes * blocks);
     return send;
   }
