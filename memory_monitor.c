@@ -50,6 +50,11 @@ static mem_log hash_t[HASH_SIZE];
 /*True when the hash table is full*/
 static bool hashtable_full = false;
 
+/*initialization of bumb allocators*/
+static uint8_t bump_malloc[BUMP_ALLOC];
+static uint8_t bump_calloc[BUMP_ALLOC];
+
+
 /* dlsym real function pointers declaractions */
 void *(*real_malloc)(size_t)=NULL;
 void (*real_free)(void *)=NULL;
@@ -62,7 +67,7 @@ void *calloc(size_t,size_t);
 
 
 /* first operations the program executes */
-void __attribute__((constructor)) initialize(int argc, char *argv[]){
+static void __attribute__((constructor)) initialize(int argc, char *argv[]){
   char *env_free = getenv("MM_FREE");
   char *env_log = getenv("MM_LOG");
  
@@ -111,7 +116,7 @@ void __attribute__((constructor)) initialize(int argc, char *argv[]){
 }
 
 /* Insertion of allocations to the hash table */
-int hash_insert(mem_log *log){
+static int hash_insert(mem_log *log){
   if(hashtable_full){
     return -1;
   }
@@ -142,7 +147,7 @@ int hash_insert(mem_log *log){
 }
 
 /* Deletion of allocations in the hash table and in memory */
-int hash_del(mem_log *log){
+static int hash_del(mem_log *log){
   unsigned slot;
   unsigned search;
   search=0;
@@ -201,7 +206,7 @@ int hash_del(mem_log *log){
 }
 
 /* Function that handles all text log prompts */
-void custom_write(mem_log *log)
+static void custom_write(mem_log *log)
 {
   static char bytes_allocated[14];
   static char memaddr_name[17];
@@ -243,14 +248,13 @@ void custom_write(mem_log *log)
 }
 
 /* Malloc function wrapper */
-void *malloc(size_t size)
+void *malloc(size_t bytes)
 {
   mem_log malloc_log={false,0,NULL,M,NULL};
   if(malloc_initialize || free_initialize || realloc_initialize || calloc_initialize || unistd_exit_initialize || stdlib_exit_initialize || syscall_exit_initialize){
-    static char buffer [BUMP_ALLOC];
     static int offset;
-    void *ptr=&buffer[offset];
-    offset+=size;
+    void *ptr=&bump_malloc[offset];
+    offset+=bytes;
     return ptr;
   }
   if(!real_malloc){
@@ -258,7 +262,7 @@ void *malloc(size_t size)
       real_malloc= (void *(*)(size_t))dlsym(RTLD_NEXT,"malloc");
       malloc_initialize=0;
   }
-  void *ret_ptr=real_malloc(size);
+  void *ret_ptr=real_malloc(bytes);
 
   /*No logging if malloc fails*/
   if(ret_ptr == NULL){
@@ -266,8 +270,8 @@ void *malloc(size_t size)
     write(fd, failed_allocation, strlen(failed_allocation));
     return ret_ptr;
   }
-
-  malloc_log.user_size=size;
+  
+  malloc_log.user_size=bytes;
   malloc_log.ptr=ret_ptr;
   hash_insert(&malloc_log);
 
@@ -358,9 +362,8 @@ void *realloc(void *ptr,size_t bytes){
 void *calloc(size_t blocks,size_t bytes){
   mem_log calloc_log={false,0,NULL,C,NULL};
   if(calloc_initialize || realloc_initialize || free_initialize || malloc_initialize || unistd_exit_initialize || stdlib_exit_initialize || syscall_exit_initialize){
-    static char bump_alloc[BUMP_ALLOC];
     static int offset;
-    void *send=&bump_alloc[offset];
+    void *send=&bump_calloc[offset];
     offset+=(int)(bytes * blocks);
     return send;
   }
@@ -390,7 +393,7 @@ void *calloc(size_t blocks,size_t bytes){
 }
 
 /* Function that handles memory leaks prompts */
-void call_mem_leak(void){
+static void call_mem_leak(void){
   if(!mem_leak_disable){
     if(log_mem){
       char *title="\n\n-------MEMORY LEAKS-------\n";
@@ -506,6 +509,6 @@ long syscall(long number,...){
 /************************************************************/
 
 /* Always calls memory leaks logs prompts at the end of a program */
-void __attribute__((destructor)) mem_leak(){
+static void __attribute__((destructor)) mem_leak(){
   call_mem_leak();
 }
