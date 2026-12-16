@@ -152,6 +152,7 @@ static int hash_insert(mem_log *log){
       slot=0;
       if(slot == init){
         hashtable_full = true;
+        write(fd, "(*) HASH TABLE IS FULL\n", 23);
         return -1;
       }
     }
@@ -159,6 +160,7 @@ static int hash_insert(mem_log *log){
       slot++;
       if(slot == init){
         hashtable_full = true;
+        write(fd, "(*) HASH TABLE IS FULL\n", 23);
         return -1;
       }
     }
