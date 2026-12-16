@@ -113,7 +113,7 @@ Total freed bytes: 20B
 ## How it works
 
 - **Interposition.** Because the library is preloaded, the dynamic linker resolves the program's calls to `malloc`, `calloc`, `realloc` and `free` to the versions defined here. Each wrapper looks up the real function with `dlsym(RTLD_NEXT, ...)`, calls it, and records the result.
-- **Bootstrap.** In older glibc versions like **glibc 3.31** `dlsym` may allocate memory while it is looking up the real functions. During that window, requests are served from a small static bump allocator so the wrappers do not recurse into themselves. (It's not stable yet check the `devlog` if you want to know more about it but in the meantime its better to use the program on a glibc version >= 3.34)
+- **Bootstrap.** In older glibc versions like **glibc 2.31** `dlsym` may allocate memory while it is looking up the real functions. During that window, requests are served from a small static bump allocator so the wrappers do not recurse into themselves. (It's not stable yet check the `devlog` if you want to know more about it but in the meantime its better to use the program on a glibc version >= 2.34)
 - **Tracking.** Every live block is stored in a fixed-size, open-addressing hash table keyed by its address. The table is a static array in the BSS segment, so the monitor never allocates heap memory of its own.
 - **Reporting.** A library destructor walks the table when the program exits; anything still in it is a leak. `_exit()`, `_Exit()` and `syscall()` are wrapped as well, so the report is not skipped when a program bypasses the normal exit path.
 - **Logging.** Messages are formatted into fixed buffers and written straight to a log file with `write()`.
