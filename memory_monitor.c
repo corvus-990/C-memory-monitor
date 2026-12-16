@@ -94,7 +94,7 @@ void __attribute__((constructor)) initialize(int argc, char *argv[]){
   */
   fd = open(file_name, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, S_IWUSR | S_IRUSR);
   if(fd == -1){
-    char *error = "\033[33m* Failed to create log file, all logging will be done on stderr\033[0m\n";
+    char *error = "\033[33m(*) Failed to create log file, all logging will be done on stderr\033[0m\n";
     write(2,error, strlen(error));
     fd = 2;
   }
@@ -264,16 +264,24 @@ void *malloc(size_t size)
       real_malloc= (void *(*)(size_t))dlsym(RTLD_NEXT,"malloc");
       malloc_initialize=0;
   }
-  void *ptr=real_malloc(size);
+  void *ret_ptr=real_malloc(size);
+
+  /*No logging if malloc fails*/
+  if(ret_ptr == NULL){
+    char *failed_allocation = "(*) FAILED MALLOC ALLOCATION\n";
+    write(fd, failed_allocation, strlen(failed_allocation));
+    return ret_ptr;
+  }
+
   malloc_log.user_size=size;
-  malloc_log.ptr=ptr;
+  malloc_log.ptr=ret_ptr;
   hash_insert(&malloc_log);
 
   if(log_mem){
     custom_write(&malloc_log);
   }
 
-  return ptr;
+  return ret_ptr;
 }
 
 /* Free function wrapper */
@@ -303,7 +311,15 @@ void *realloc(void *ptr,size_t bytes){
     realloc_initialize=0;
   }
   void *ret_ptr=real_realloc(ptr,bytes);
-  static mem_log realloc_log={false,0,NULL,R,NULL};
+
+  /*No logging if malloc fails*/
+  if(ret_ptr == NULL && bytes != 0){
+    char *failed_allocation = "(*) FAILED REALLOC ALLOCATION\n";
+    write(fd, failed_allocation, strlen(failed_allocation));
+    return ret_ptr;
+  }
+
+  mem_log realloc_log={false,0,NULL,R,NULL};
   if(ptr == NULL){
     realloc_log.user_size=bytes;
     realloc_log.ptr=ret_ptr;
@@ -346,7 +362,7 @@ void *realloc(void *ptr,size_t bytes){
 
 /* Calloc function wrapper */
 void *calloc(size_t blocks,size_t bytes){
-  static mem_log calloc_log={false,0,NULL,C,NULL};
+  mem_log calloc_log={false,0,NULL,C,NULL};
   if(calloc_initialize || realloc_initialize || free_initialize || malloc_initialize || unistd_exit_initialize || stdlib_exit_initialize || syscall_exit_initialize){
     static char bump_alloc[BUMP_ALLOC];
     static int offset;
@@ -359,16 +375,24 @@ void *calloc(size_t blocks,size_t bytes){
     real_calloc=(void *(*)(size_t,size_t))dlsym(RTLD_NEXT,"calloc");
     calloc_initialize=0;
   }
-  void *ret_user=real_calloc(blocks,bytes);
+  void *ret_ptr=real_calloc(blocks,bytes);
+
+  /*No logging if malloc fails*/
+  if(ret_ptr == NULL){
+    char *failed_allocation = "(*) FAILED CALLOC ALLOCATION\n";
+    write(fd, failed_allocation, strlen(failed_allocation));
+    return ret_ptr;
+  }
+
   calloc_log.user_size=blocks*bytes;
-  calloc_log.ptr=ret_user;
+  calloc_log.ptr=ret_ptr;
   hash_insert(&calloc_log);
 
   if(log_mem){
     custom_write(&calloc_log);
   }
 
-  return ret_user;
+  return ret_ptr;
 }
 
 /* Function that handles memory leaks prompts */
@@ -404,7 +428,7 @@ void call_mem_leak(void){
     }
 
     if(leaks==0){
-      write(2,"\nTotal leaked bytes: 0B\n",23);
+      write(fd,"\nTotal leaked bytes: 0B\n",23);
     }else{
       write(fd,"Total leaked bytes: ",20);
       int bytes_leaked_total=snprintf(total_leaked_bytes,14,"%zu",total_leaked_bytes_add);
