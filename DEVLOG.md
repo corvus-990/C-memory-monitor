@@ -1,17 +1,28 @@
 This devlog got created the 16'th of december 2026.
 
-December 13-15:
--   Infinite loop when the hash table was full. I fixed that by making the insert function stop when one full lap is made. Then a boolean variable gets set to true and only goes back to false if a block got deallocated. At first i only had the full lap added and not the hashtable_full flag which made the program aproximately 180x times slower when 60,000 blocks were allocated (hash_size set to default 52,000). Before: 1.25s After: 0.8s 
+**December 13-15:**
+-   Infinite loop when the hash table was full. I fixed that by making the insert function stop when one full lap is made. Then a boolean variable gets set to true and only goes back to false if a block got deallocated. With only the full lap fix, 60,000 blocks took 1.25 s (vs 0.007 s without the monitor). Adding the `hashtable_full` flag brought it to 0.8 s.
 
--   Added tombstones to make the hash_delete function more performant. When a block gets inserted and uses linear probing to get logged, the monitor just detects the first non tombstone (never used) index in the hashtable and exits. Of course every block inserted in the hash table gets toggled as a tombstone.
+-   Added tombstones to fix the hash_delete function. Before, when a block got deleted its slot just became empty, which broke the linear probing path of the blocks inserted after it, so free couldn't find them anymore (18,401 false leaks with 20,000 blocks, and MM_FREE=1 aborted with a double free). Now when a block gets deleted its slot gets toggled as a tombstone, and the delete function only stops searching when it finds a never used slot (not a tombstone and empty) or after HASH_SIZE steps. The insert function can still reuse any empty slot, tombstones included.
 
 -   Logging: MM_LOG environment variable makes the per call log optional. 
 
--   All logs and cleanup report output goes to `<name>_<pid>.log`, this makes the monitor still report for programs like "ls" that close stderr before the report. If the monitor fails to create/open the log file, an error message is printed to stderr and everything is outputed to stderr which can cause no report being printed for programs that close the stderr like `ls`, `cat` etc.. 
+-   All logs and cleanup report output goes to `<name>_<pid>.log`, this makes the monitor still report for programs like "ls" that close stderr before the report. If the monitor fails to create/open the log file, an error message is printed to stderr and everything is output to stderr which can cause no report being printed for programs that close the stderr like `ls`, `cat` etc.. 
 
-December 16:
+
+**December 16:**
 -   Failed allocations: failed `malloc`, `calloc`, and `realloc` used to insert NULL into the hashtable and log fake allocations. Now they print `(*) FAILED ... ALLOCATION` here <...> standing for whatever function was used to allocate. And it inserts nothing in the table now.
 
 -   realloc(p,0): glibc frees p and returns NULL by default, which is a success, but the failure check caught it first so the pointer p became a false leak, now this is fixed by checking `bytes == 0` before the check.
 
--   I made back then a nonsensical mistake where `realloc_log` and `calloc_log` was declared as static variables in the wrapper functions, because of this when realloc(p,0) is called it triggered a double free when MM_FREE is set to 1. This issue is now fixed. Both variables are now normal locals.
+-   I made back then a nonsensical mistake where `realloc_log` and `calloc_log` was declared as static variables in the wrapper functions, because of this `old_ptr` kept its value from the last realloc, so when realloc(p,0) was called it searched for the wrong pointer and p became a false leak, and with MM_FREE set to 1 it triggered a double free. This issue is now fixed. Both variables are now normal locals.
+
+-   Removed the loop in the constructor initializing the hash table, since the hash table is in the .bss segment, all values are zeroed by default therefore there is no need to manually initialize it.
+
+-   bash segfaulted when run under the monitor. bash has its own hash_insert so there was a symbol clash (my malloc was calling bash's hash_insert instead of mine), thus to eliminate symbol clash every non intercepted functions are now static and all global variables are also marked as static.
+
+-   Bump allocator:
+        The malloc and calloc buffers are changed to  `uint8_t`.
+        Added a guard so that free() skips bump blocks.  I am still working on this, I assumed that in older glibc versions dlsym allocates only once per program, but I was wrong, I tested it on glibc 2.31 and dlsym allocates once per thread that calls it, and old glibc frees that block when the thread exits. My free guard assumes that dlsym allocates only once so it only checks for the last bump allocated block, with two threads an older bump block got past the guard and aborted the program (5/5 runs). I am currently working on fixing that.
+        Also on glibc 2.31 the Makefile needs `-ldl`, otherwise mm.so fails to load (undefined symbol: dlsym).
+        
