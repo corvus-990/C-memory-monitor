@@ -13,6 +13,10 @@ This devlog got created the 16'th of december 2026.
 **December 16:**
 -   Failed allocations: failed `malloc`, `calloc`, and `realloc` used to insert NULL into the hashtable and log fake allocations. Now they print `(*) FAILED ... ALLOCATION` here <...> standing for whatever function was used to allocate. And it inserts nothing in the table now.
 
+-   When the table is full the monitor prints an error message letting the user know.
+
+-   The report letting the user know how many bytes has been leaked etc.. is now printed to the log file too.
+
 -   realloc(p,0): glibc frees p and returns NULL by default, which is a success, but the failure check caught it first so the pointer p became a false leak, now this is fixed by checking `bytes == 0` before the check.
 
 -   I made back then a nonsensical mistake where `realloc_log` and `calloc_log` was declared as static variables in the wrapper functions, because of this `old_ptr` kept its value from the last realloc, so when realloc(p,0) was called it searched for the wrong pointer and p became a false leak, and with MM_FREE set to 1 it triggered a double free. This issue is now fixed. Both variables are now normal locals.
@@ -25,4 +29,10 @@ This devlog got created the 16'th of december 2026.
         The malloc and calloc buffers are changed to  `uint8_t`.
         Added a guard so that free() skips bump blocks.  I am still working on this, I assumed that in older glibc versions dlsym allocates only once per program, but I was wrong, I tested it on glibc 2.31 and dlsym allocates once per thread that calls it, and old glibc frees that block when the thread exits. My free guard assumes that dlsym allocates only once so it only checks for the last bump allocated block, with two threads an older bump block got past the guard and aborted the program (5/5 runs). I am currently working on fixing that.
         Also on glibc 2.31 the Makefile needs `-ldl`, otherwise mm.so fails to load (undefined symbol: dlsym).
+
+
+**December 17:**
+-    **Fixed** I added a proper guard that checks for bump allocation by checking whether the passed address to free is in the range from beginning to end of the address of the buffer, if it is free will not act and will only return. Also added the `-ldl` flag to the Makefile. Note that `-ldl` flag must come *after* the souce file in the gcc command otherwise the linker will silently drop it.
+
+-    **The monitor is now compatible with older glibc versions.**
         
