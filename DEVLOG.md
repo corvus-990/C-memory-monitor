@@ -32,7 +32,7 @@ This devlog got created the 16'th of december 2026.
 
 
 **December 17:**
--    **Fixed** I added a proper guard that checks for bump allocation by checking whether the passed address to free is in the range from beginning to end of the address of the buffer, if it is free will not act and will only return. Also added the `-ldl` flag to the Makefile. Note that `-ldl` flag must come *after* the souce file in the gcc command otherwise the linker will silently drop it.
+-    **Fixed** I added a proper guard that checks for bump allocation by checking whether the passed address to free is in the range from beginning to end of the address of the buffer, if it is free will not act and will only return. Also added the `-ldl` flag to the Makefile. Note that `-ldl` flag must come *after* the source file in the gcc command otherwise the linker will silently drop it.
 
 -    **The monitor is now compatible with older glibc versions.**
         

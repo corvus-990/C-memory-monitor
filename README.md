@@ -50,7 +50,7 @@ All output is written to a file named after the target program's name followed b
 MM_LOG=1 LD_PRELOAD=./mm.so ./your_program 
 ```
 
-**MM_LOG is an environment variable that is optionally declared, MM_LOG=1 will print all logs to the log file `<name_pid.log>` and MM_LOG=0 or no declaration will by default not print the logs but will still print found leaks and freed leaks (if enabled)**
+**MM_LOG is an environment variable that is optionally declared, MM_LOG=1 will print all logs to the log file `<name>_<pid>.log` and MM_LOG=0 or no declaration will by default not print the logs but will still print found leaks and freed leaks (if enabled)**
 
 **If creation of the log file fails the program will print an error message to stderr and will report logs (if enabled) and the cleanup (if enabled) to stderr.**
 
