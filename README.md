@@ -84,7 +84,7 @@ Total leaked bytes: 20B
 With the `MM_FREE=1`, the same report is followed by the cleanup:
 
 ```sh
-MM_LOG=1 MM_FREE=1 LD_PRELOAD=./mem_leak.so ./leaky 
+MM_LOG=1 MM_FREE=1 LD_PRELOAD=./mm.so ./leaky 
 ```
 
 ```text
