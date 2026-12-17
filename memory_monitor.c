@@ -26,14 +26,6 @@ typedef struct{
   void *old_ptr;
 }mem_log;
 
-
-/* Bump allocator free guardrail (made so that free never tries to free whatever dlsym allocates because otherwise it will crash the program.) 
- * ##REMEMBER: dlsym allocates in the .data segment and you cant free stuff that is in .data##*/
-typedef struct{
-  bool init;
-  void *bump_allocator_address;
-}dlsym_free_guard;
-
 /* All static variabes declaratioins made to let dlsym first allocate data in the bump allocator instead of triggering an infinite*
  * recursion using malloc. For each first time getting called for any of these functions, it never goes back to it again.       */
 static bool malloc_initialize;
@@ -62,10 +54,6 @@ static bool hashtable_full = false;
 static uint8_t bump_malloc[BUMP_ALLOC];
 static uint8_t bump_calloc[BUMP_ALLOC];
 
-/*initialization of guardrail variables to avoid freeing what dlsym allocates*/
-static dlsym_free_guard avoid_freeing_dlsym_malloc;
-static dlsym_free_guard avoid_freeing_dlsym_calloc;
-
 /* dlsym real function pointers declaractions */
 static void *(*real_malloc)(size_t)=NULL;
 static void (*real_free)(void *)=NULL;
@@ -83,6 +71,11 @@ void free(void *);
 void _exit(int);
 void _Exit(int);
 long syscall(long, ...);
+
+/*All custom functions*/
+static void call_mem_leak(void);
+static int hash_insert(mem_log *);
+static int hash_del(mem_log *);
 
 
 
@@ -276,10 +269,6 @@ void *malloc(size_t bytes)
   if(malloc_initialize || free_initialize || realloc_initialize || calloc_initialize || unistd_exit_initialize || stdlib_exit_initialize || syscall_exit_initialize){
     static int offset;
     void *send=&bump_malloc[offset];
-    
-    avoid_freeing_dlsym_malloc.init = 1;
-    avoid_freeing_dlsym_malloc.bump_allocator_address = send;
-
     offset+=bytes;
     return send;
   }
@@ -308,36 +297,38 @@ void *malloc(size_t bytes)
   return ret_ptr;
 }
 
-/* Free function wrapper */
-void free(void *ptr){
-  /*Checking whether the address is from the bump allocator*/
-  if(avoid_freeing_dlsym_malloc.init == 1){
-    if(avoid_freeing_dlsym_malloc.bump_allocator_address == ptr){
-      return;
-    }
+/* Calloc function wrapper */
+void *calloc(size_t blocks,size_t bytes){
+  mem_log calloc_log={false,0,NULL,C,NULL};
+  if(calloc_initialize || realloc_initialize || free_initialize || malloc_initialize || unistd_exit_initialize || stdlib_exit_initialize || syscall_exit_initialize){
+    static int offset;
+    void *send=&bump_calloc[offset];
+    offset+=(int)(bytes * blocks);
+    return send;
+  }
+  if(!real_calloc){
+    calloc_initialize=1;
+    real_calloc=(void *(*)(size_t,size_t))dlsym(RTLD_NEXT,"calloc");
+    calloc_initialize=0;
+  }
+  void *ret_ptr=real_calloc(blocks,bytes);
+
+  /*No logging if malloc fails*/
+  if(ret_ptr == NULL){
+    char *failed_allocation = "(*) FAILED CALLOC ALLOCATION\n";
+    write(fd, failed_allocation, strlen(failed_allocation));
+    return ret_ptr;
   }
 
-  if(avoid_freeing_dlsym_calloc.init == 1){
-    if(avoid_freeing_dlsym_calloc.bump_allocator_address == ptr){
-      return;
-    }
-  }
-  /***********************************************************/
-
-  mem_log free_log={true,0,NULL,F,NULL};
-  free_log.ptr=ptr;
-  if(!real_free){
-    free_initialize=1;
-    real_free=(void (*)(void *))dlsym(RTLD_NEXT,"free");
-    free_initialize=0;
-  }
-  hash_del(&free_log);
+  calloc_log.user_size=blocks*bytes;
+  calloc_log.ptr=ret_ptr;
+  hash_insert(&calloc_log);
 
   if(log_mem){
-    custom_write(&free_log);
+    custom_write(&calloc_log);
   }
 
-  return real_free(ptr);
+  return ret_ptr;
 }
 
 
@@ -398,43 +389,82 @@ void *realloc(void *ptr,size_t bytes){
   }
 }
 
-/* Calloc function wrapper */
-void *calloc(size_t blocks,size_t bytes){
-  mem_log calloc_log={false,0,NULL,C,NULL};
-  if(calloc_initialize || realloc_initialize || free_initialize || malloc_initialize || unistd_exit_initialize || stdlib_exit_initialize || syscall_exit_initialize){
-    static int offset;
-    void *send=&bump_calloc[offset];
 
-    avoid_freeing_dlsym_calloc.init = 1;
-    avoid_freeing_dlsym_calloc.bump_allocator_address = send;
-
-    offset+=(int)(bytes * blocks);
-    return send;
+/* Free function wrapper */
+void free(void *ptr){
+  /*Checking whether the address is from the bump allocator*/
+  if((ptr >= (void *)&bump_malloc && ptr< (void *)&bump_malloc[BUMP_ALLOC]) || (ptr >= (void *)&bump_calloc && ptr < (void *)&bump_calloc[BUMP_ALLOC])){
+    return;
   }
-  if(!real_calloc){
-    calloc_initialize=1;
-    real_calloc=(void *(*)(size_t,size_t))dlsym(RTLD_NEXT,"calloc");
-    calloc_initialize=0;
-  }
-  void *ret_ptr=real_calloc(blocks,bytes);
+  /***********************************************************/
 
-  /*No logging if malloc fails*/
-  if(ret_ptr == NULL){
-    char *failed_allocation = "(*) FAILED CALLOC ALLOCATION\n";
-    write(fd, failed_allocation, strlen(failed_allocation));
-    return ret_ptr;
+  mem_log free_log={true,0,NULL,F,NULL};
+  free_log.ptr=ptr;
+  if(!real_free){
+    free_initialize=1;
+    real_free=(void (*)(void *))dlsym(RTLD_NEXT,"free");
+    free_initialize=0;
   }
-
-  calloc_log.user_size=blocks*bytes;
-  calloc_log.ptr=ret_ptr;
-  hash_insert(&calloc_log);
+  hash_del(&free_log);
 
   if(log_mem){
-    custom_write(&calloc_log);
+    custom_write(&free_log);
   }
 
-  return ret_ptr;
+  return real_free(ptr);
 }
+
+
+/*************************************************************************************/
+/* Wrapper around all system calls for force program exits to show memory leaks logs */
+void _exit(int status){
+  if(!real_uniExit){
+    unistd_exit_initialize=1;
+    real_uniExit=(void(*)(int))dlsym(RTLD_NEXT,"_exit");
+    unistd_exit_initialize=0;
+  }
+  call_mem_leak();
+  real_uniExit(status);
+  //telling the compiler after the real exit function it will never return to this point
+  __builtin_unreachable();
+}
+
+void _Exit(int status){
+  if(!real_stdExit){
+    stdlib_exit_initialize=1;
+    real_stdExit=(void(*)(int))dlsym(RTLD_NEXT,"_Exit");
+    stdlib_exit_initialize=0;
+  }
+  call_mem_leak();
+  real_stdExit(status);
+  //telling the compiler after the real exit function it will never return to this point
+  __builtin_unreachable();
+}
+
+long syscall(long number,...){
+  va_list args;
+  va_start(args,number);
+  long arg1=va_arg(args,long);
+  long arg2=va_arg(args,long);
+  long arg3=va_arg(args,long);
+  long arg4=va_arg(args,long);
+  long arg5=va_arg(args,long);
+  long arg6=va_arg(args,long);
+  if(!real_syscall){
+    syscall_exit_initialize=1;
+    real_syscall=(long(*)(long,...))dlsym(RTLD_NEXT,"syscall");
+    syscall_exit_initialize=0;
+  }
+  if(number==SYS_exit_group || number==SYS_exit){
+    call_mem_leak();
+    return real_syscall(number,arg1,arg2,arg3,arg4,arg5,arg6);
+  }else{
+    return real_syscall(number,arg1,arg2,arg3,arg4,arg5,arg6);
+  }
+
+}
+/************************************************************/
+
 
 /* Function that handles memory leaks prompts */
 static void call_mem_leak(void){
@@ -501,56 +531,6 @@ static void call_mem_leak(void){
     }
   }
 }
-
-/*************************************************************************************/
-/* Wrapper around all system calls for force program exits to show memory leaks logs */
-void _exit(int status){
-  if(!real_uniExit){
-    unistd_exit_initialize=1;
-    real_uniExit=(void(*)(int))dlsym(RTLD_NEXT,"_exit");
-    unistd_exit_initialize=0;
-  }
-  call_mem_leak();
-  real_uniExit(status);
-  //telling the compiler after the real exit function it will never return to this point
-  __builtin_unreachable();
-}
-
-void _Exit(int status){
-  if(!real_stdExit){
-    stdlib_exit_initialize=1;
-    real_stdExit=(void(*)(int))dlsym(RTLD_NEXT,"_Exit");
-    stdlib_exit_initialize=0;
-  }
-  call_mem_leak();
-  real_stdExit(status);
-  //telling the compiler after the real exit function it will never return to this point
-  __builtin_unreachable();
-}
-
-long syscall(long number,...){
-  va_list args;
-  va_start(args,number);
-  long arg1=va_arg(args,long);
-  long arg2=va_arg(args,long);
-  long arg3=va_arg(args,long);
-  long arg4=va_arg(args,long);
-  long arg5=va_arg(args,long);
-  long arg6=va_arg(args,long);
-  if(!real_syscall){
-    syscall_exit_initialize=1;
-    real_syscall=(long(*)(long,...))dlsym(RTLD_NEXT,"syscall");
-    syscall_exit_initialize=0;
-  }
-  if(number==SYS_exit_group || number==SYS_exit){
-    call_mem_leak();
-    return real_syscall(number,arg1,arg2,arg3,arg4,arg5,arg6);
-  }else{
-    return real_syscall(number,arg1,arg2,arg3,arg4,arg5,arg6);
-  }
-
-}
-/************************************************************/
 
 /* Always calls memory leaks logs prompts at the end of a program */
 static void __attribute__((destructor)) mem_leak(){
