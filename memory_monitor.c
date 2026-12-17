@@ -72,7 +72,7 @@ void _exit(int);
 void _Exit(int);
 long syscall(long, ...);
 
-/*All custom functions*/
+/*All custom functions prototypes*/
 static void call_mem_leak(void);
 static int hash_insert(mem_log *);
 static int hash_del(mem_log *);
@@ -223,12 +223,16 @@ static int hash_del(mem_log *log){
 /* Function that handles all text log prompts */
 static void custom_write(mem_log *log)
 {
-  static char bytes_allocated[14];
-  static char memaddr_name[17];
-  static char memaddr_oldname[17];
+  static int size_buffer_bytes_allocated = 21;
+  static int size_buffer_memaddr = 19;
+
+  static char bytes_allocated[21];
+  static char memaddr_name[19];
+  static char memaddr_oldname[19];
+
   if(log->mode==M){
-    size_t bytes_char=snprintf(bytes_allocated,14,"%zu",log->user_size);
-    int memaddr_size=snprintf(memaddr_name,17,"%p",log->ptr);
+    size_t bytes_char = snprintf(bytes_allocated, size_buffer_bytes_allocated, "%zu", log->user_size);
+    int memaddr_size = snprintf(memaddr_name, size_buffer_memaddr, "%p", log->ptr);
     write(fd,"[MALLOC ]\t",10);
     write(fd,memaddr_name,memaddr_size);
     write(fd,"\t",1);
@@ -236,14 +240,15 @@ static void custom_write(mem_log *log)
     write(fd," Bytes\n",7);
   }
   else if(log->mode==F){
-    int memaddr_size=snprintf(memaddr_name,17,"%p",log->ptr);
+    int memaddr_size = snprintf(memaddr_name,size_buffer_memaddr,"%p",log->ptr);
     write(fd,"[FREE   ]\t",10);
     write(fd,memaddr_name,memaddr_size);
     write(fd,"\n",1);
-  }else if(log->mode==R){
-    int memaddr_size=snprintf(memaddr_name,17,"%p",log->ptr);
-    int memaddr_oldname_size=snprintf(memaddr_oldname,17,"%p",log->old_ptr);
-    size_t bytes_size=snprintf(bytes_allocated,14,"%zu",log->user_size);
+  }
+  else if(log->mode==R){
+    int memaddr_size = snprintf(memaddr_name, size_buffer_memaddr,"%p", log->ptr);
+    int memaddr_oldname_size = snprintf(memaddr_oldname, size_buffer_memaddr, "%p", log->old_ptr);
+    size_t bytes_size = snprintf(bytes_allocated, size_buffer_bytes_allocated, "%zu", log->user_size);
     write(fd,"[REALLOC]\t",10);
     write(fd,memaddr_oldname,memaddr_oldname_size);
     write(fd," -> ",4);
@@ -251,9 +256,10 @@ static void custom_write(mem_log *log)
     write(fd,"\t(",2);
     write(fd,bytes_allocated,bytes_size);
     write(fd," Bytes)\n",8);
-  }else if(log->mode==C){
-    int memaddr_size=snprintf(memaddr_name,17,"%p",log->ptr);
-    size_t bytes_size=snprintf(bytes_allocated,14,"%zu",log->user_size);
+  }
+  else if(log->mode==C){
+    int memaddr_size = snprintf(memaddr_name, size_buffer_memaddr,"%p",log->ptr);
+    size_t bytes_size = snprintf(bytes_allocated, size_buffer_bytes_allocated, "%zu", log->user_size);
     write(fd,"[CALLOC ]\t",10);
     write(fd,memaddr_name,memaddr_size);
     write(fd,"\t",1);
@@ -476,24 +482,31 @@ static void call_mem_leak(void){
       char *title="-------MEMORY LEAKS-------\n";
       write(fd,title,strlen(title));
     }
+
+    int size_buffer_bytes_allocated = 21;
+    int size_buffer_memaddr = 19;
+
     int size_a;
     int size_s;
-    char buffer_addr[17];
-    char buffer_size[14];
-    char total_leaked_bytes[14];
-    size_t total_leaked_bytes_add=0;
-    char *leak="[LEAK   ]\t\t";
-    int leaks=0;
-    for(int i=0;i<HASH_SIZE;i++){
-      if(hash_t[i].ptr!=NULL){
-        size_a=snprintf(buffer_addr,17,"%p",hash_t[i].ptr);
-        size_s=snprintf(buffer_size,14,"%zu",hash_t[i].user_size);
-        total_leaked_bytes_add+=hash_t[i].user_size;
-        write(fd,leak,strlen(leak));
-        write(fd,buffer_addr,size_a);
-        write(fd,"\t(",2);
-        write(fd,buffer_size,size_s);
-        write(fd," Bytes)\n",8);
+
+    char buffer_addr[19];
+    char buffer_size[21];
+    char total_leaked_bytes[21];
+
+    size_t total_leaked_bytes_add = 0;
+    int leaks = 0;
+
+    char *leak = "[LEAK   ]\t\t";
+    for(int i = 0; i<HASH_SIZE; i++){
+      if(hash_t[i].ptr != NULL){
+        size_a = snprintf(buffer_addr, size_buffer_memaddr, "%p", hash_t[i].ptr);
+        size_s = snprintf(buffer_size, size_buffer_bytes_allocated, "%zu", hash_t[i].user_size);
+        total_leaked_bytes_add += hash_t[i].user_size;
+        write(fd, leak, strlen(leak));
+        write(fd, buffer_addr, size_a);
+        write(fd, "\t(", 2);
+        write(fd, buffer_size, size_s);
+        write(fd, " Bytes)\n", 8);
         leaks++;
       }
     }
@@ -502,7 +515,7 @@ static void call_mem_leak(void){
       write(fd,"\nTotal leaked bytes: 0B\n",24);
     }else{
       write(fd,"Total leaked bytes: ",20);
-      int bytes_leaked_total=snprintf(total_leaked_bytes,14,"%zu",total_leaked_bytes_add);
+      int bytes_leaked_total = snprintf(total_leaked_bytes, 21, "%zu",total_leaked_bytes_add);
       write(fd,total_leaked_bytes,bytes_leaked_total);
       write(fd,"B\n",2);
     }
@@ -524,9 +537,9 @@ static void call_mem_leak(void){
       }
        if(runOnceStack){
             write(fd,"Total freed bytes: ",19);
-            size_t bytes_leaked_total=snprintf(total_leaked_bytes,14,"%zu",total_leaked_bytes_add);
-            write(fd,total_leaked_bytes,bytes_leaked_total);
-            write(fd,"B\n",2);
+            size_t bytes_leaked_total = snprintf(total_leaked_bytes, 21, "%zu", total_leaked_bytes_add);
+            write(fd, total_leaked_bytes, bytes_leaked_total);
+            write(fd, "B\n", 2);
         }
     }
   }
