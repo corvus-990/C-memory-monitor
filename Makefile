@@ -1,5 +1,6 @@
 COMPILE = gcc
-FLAGS = -fPIC -shared -Wall
+FLAGS = -fPIC -shared -Wall 
+LIBS = -ldl
 
 mm: memory_monitor.c
-	$(COMPILE) $(FLAGS) $< -o mm.so
+	$(COMPILE) $(FLAGS) $< $(LIBS) -o mm.so
