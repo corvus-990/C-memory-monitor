@@ -10,6 +10,9 @@
 #include <stdarg.h>
 #include <fcntl.h>
 #include <libgen.h>
+#include <pthread.h>
+#define _GNU_SOURCE
+
 #define BUMP_ALLOC 4096
 #define HASH_SIZE 51200 
 #define M 0
@@ -77,6 +80,11 @@ static void call_mem_leak(void);
 static int hash_insert(mem_log *);
 static int hash_del(mem_log *);
 
+/*Global mutex || Thread safety*/
+static pthread_mutex_t glock = PTHREAD_MUTEX_INITIALIZER;
+
+/*Run the mem_leak report only once if many threads call*/
+static pthread_once_t mem_leak_lock = PTHREAD_ONCE_INIT;
 
 
 /* first operations the program executes */
@@ -130,7 +138,9 @@ static void __attribute__((constructor)) initialize(int argc, char *argv[]){
 
 /* Insertion of allocations to the hash table */
 static int hash_insert(mem_log *log){
+  pthread_mutex_lock(&glock);
   if(hashtable_full){
+    pthread_mutex_unlock(&glock);
     return -1;
   }
 
@@ -139,6 +149,7 @@ static int hash_insert(mem_log *log){
   do{
     if(hash_t[slot].ptr==NULL){
       hash_t[slot]=(*log);
+      pthread_mutex_unlock(&glock);
       return 0;
     }
     if(slot+1==HASH_SIZE){
@@ -146,6 +157,7 @@ static int hash_insert(mem_log *log){
       if(slot == init){
         hashtable_full = true;
         write(fd, "(*) HASH TABLE IS FULL\n", 23);
+        pthread_mutex_unlock(&glock);
         return -1;
       }
     }
@@ -154,10 +166,13 @@ static int hash_insert(mem_log *log){
       if(slot == init){
         hashtable_full = true;
         write(fd, "(*) HASH TABLE IS FULL\n", 23);
+        pthread_mutex_unlock(&glock);
         return -1;
       }
     }
   }while(slot<HASH_SIZE);
+
+  pthread_mutex_unlock(&glock);
   return -1;
 }
 
@@ -166,6 +181,8 @@ static int hash_del(mem_log *log){
   unsigned slot;
   unsigned search;
   search=0;
+
+  pthread_mutex_lock(&glock);
   if(log->ptr != NULL){
     if(log->old_ptr == NULL){
       slot=((uintptr_t)(log->ptr)) % HASH_SIZE;
@@ -174,6 +191,7 @@ static int hash_del(mem_log *log){
           hash_t[slot].tomb = true;
           hash_t[slot].ptr = NULL;
           hashtable_full = false;
+          pthread_mutex_unlock(&glock);
           return 0;
         }
         else if(slot+1 == HASH_SIZE){
@@ -186,10 +204,12 @@ static int hash_del(mem_log *log){
         }
 
         if((!hash_t[slot].tomb && hash_t[slot].ptr == NULL) || search == HASH_SIZE){
+          pthread_mutex_unlock(&glock);
           return -1;
         }
         
       }while(slot<HASH_SIZE);
+      pthread_mutex_unlock(&glock);
       return -1;
     }else{
       slot=((uintptr_t)(log->old_ptr)) % HASH_SIZE;
@@ -198,6 +218,7 @@ static int hash_del(mem_log *log){
           hash_t[slot].tomb = true;
           hash_t[slot].ptr = NULL;
           hashtable_full = false;
+          pthread_mutex_unlock(&glock);
           return 0;
         }
         else if(slot+1 == HASH_SIZE){
@@ -210,19 +231,23 @@ static int hash_del(mem_log *log){
         }
 
         if((!hash_t[slot].tomb && hash_t[slot].ptr == NULL) || search == HASH_SIZE){
+          pthread_mutex_unlock(&glock);
           return -1;
         }
 
       }while(slot<HASH_SIZE);
+      pthread_mutex_unlock(&glock);
       return -1;
     }
   }
+  pthread_mutex_unlock(&glock);
   return -1;
 }
 
 /* Function that handles all text log prompts */
 static void custom_write(mem_log *log)
 {
+  pthread_mutex_lock(&glock);
   static int size_buffer_bytes_allocated = 21;
   static int size_buffer_memaddr = 19;
 
@@ -266,6 +291,7 @@ static void custom_write(mem_log *log)
     write(fd,bytes_allocated,bytes_size);
     write(fd," Bytes\n",7);
   }
+  pthread_mutex_unlock(&glock);
 }
 
 /* Malloc function wrapper */
@@ -279,9 +305,13 @@ void *malloc(size_t bytes)
     return send;
   }
   if(!real_malloc){
+      pthread_mutex_lock(&glock);
+
       malloc_initialize=1;
       real_malloc= (void *(*)(size_t))dlsym(RTLD_NEXT,"malloc");
       malloc_initialize=0;
+
+      pthread_mutex_unlock(&glock);
   }
   void *ret_ptr=real_malloc(bytes);
 
@@ -313,9 +343,13 @@ void *calloc(size_t blocks,size_t bytes){
     return send;
   }
   if(!real_calloc){
+    pthread_mutex_lock(&glock);
+
     calloc_initialize=1;
     real_calloc=(void *(*)(size_t,size_t))dlsym(RTLD_NEXT,"calloc");
     calloc_initialize=0;
+
+    pthread_mutex_unlock(&glock);
   }
   void *ret_ptr=real_calloc(blocks,bytes);
 
@@ -341,9 +375,13 @@ void *calloc(size_t blocks,size_t bytes){
 /* Realloc function wrapper */
 void *realloc(void *ptr,size_t bytes){
   if(!real_realloc){
+    pthread_mutex_lock(&glock);
+
     realloc_initialize=1;
     real_realloc=(void *(*)(void *,size_t))dlsym(RTLD_NEXT,"realloc");
     realloc_initialize=0;
+
+    pthread_mutex_unlock(&glock);
   }
   void *ret_ptr=real_realloc(ptr,bytes);
 
@@ -407,9 +445,13 @@ void free(void *ptr){
   mem_log free_log={true,0,NULL,F,NULL};
   free_log.ptr=ptr;
   if(!real_free){
+    pthread_mutex_lock(&glock);
+
     free_initialize=1;
     real_free=(void (*)(void *))dlsym(RTLD_NEXT,"free");
     free_initialize=0;
+
+    pthread_mutex_unlock(&glock);
   }
   hash_del(&free_log);
 
@@ -425,11 +467,15 @@ void free(void *ptr){
 /* Wrapper around all system calls for force program exits to show memory leaks logs */
 void _exit(int status){
   if(!real_uniExit){
+    pthread_mutex_lock(&glock);
+
     unistd_exit_initialize=1;
     real_uniExit=(void(*)(int))dlsym(RTLD_NEXT,"_exit");
     unistd_exit_initialize=0;
+
+    pthread_mutex_unlock(&glock);
   }
-  call_mem_leak();
+  pthread_once(&mem_leak_lock, call_mem_leak);
   real_uniExit(status);
   //telling the compiler after the real exit function it will never return to this point
   __builtin_unreachable();
@@ -437,11 +483,15 @@ void _exit(int status){
 
 void _Exit(int status){
   if(!real_stdExit){
+    pthread_mutex_lock(&glock);
+
     stdlib_exit_initialize=1;
     real_stdExit=(void(*)(int))dlsym(RTLD_NEXT,"_Exit");
     stdlib_exit_initialize=0;
+
+    pthread_mutex_unlock(&glock);
   }
-  call_mem_leak();
+  pthread_once(&mem_leak_lock, call_mem_leak);
   real_stdExit(status);
   //telling the compiler after the real exit function it will never return to this point
   __builtin_unreachable();
@@ -457,12 +507,16 @@ long syscall(long number,...){
   long arg5=va_arg(args,long);
   long arg6=va_arg(args,long);
   if(!real_syscall){
+    pthread_mutex_lock(&glock);
+
     syscall_exit_initialize=1;
     real_syscall=(long(*)(long,...))dlsym(RTLD_NEXT,"syscall");
     syscall_exit_initialize=0;
+
+    pthread_mutex_unlock(&glock);
   }
   if(number==SYS_exit_group || number==SYS_exit){
-    call_mem_leak();
+    pthread_once(&mem_leak_lock, call_mem_leak);
     return real_syscall(number,arg1,arg2,arg3,arg4,arg5,arg6);
   }else{
     return real_syscall(number,arg1,arg2,arg3,arg4,arg5,arg6);
@@ -547,5 +601,5 @@ static void call_mem_leak(void){
 
 /* Always calls memory leaks logs prompts at the end of a program */
 static void __attribute__((destructor)) mem_leak(){
-  call_mem_leak();
+  pthread_once(&mem_leak_lock, call_mem_leak);
 }
