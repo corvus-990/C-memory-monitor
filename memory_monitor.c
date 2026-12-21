@@ -38,7 +38,6 @@ static bool calloc_initialize;
 static bool unistd_exit_initialize;
 static bool stdlib_exit_initialize;
 static bool syscall_exit_initialize;
-static bool mem_leak_disable;
 
 //Static Variables for environment variables (logs and free)
 static bool free_mem;
@@ -528,73 +527,76 @@ long syscall(long number,...){
 
 /* Function that handles memory leaks prompts */
 static void call_mem_leak(void){
-  if(!mem_leak_disable){
-    if(log_mem){
-      char *title="\n\n-------MEMORY LEAKS-------\n";
-      write(fd,title,strlen(title));
-    }else{
-      char *title="-------MEMORY LEAKS-------\n";
-      write(fd,title,strlen(title));
+  if(log_mem){
+    char *title="\n\n-------MEMORY LEAKS-------\n";
+    write(fd,title,strlen(title));
+  }else{
+    char *title="-------MEMORY LEAKS-------\n";
+    write(fd,title,strlen(title));
+  }
+
+  int size_buffer_bytes_allocated = 21;
+  int size_buffer_memaddr = 19;
+
+  int size_a;
+  int size_s;
+
+  char buffer_addr[19];
+  char buffer_size[21];
+  char total_leaked_bytes[21];
+
+  size_t total_leaked_bytes_add = 0;
+  int leaks = 0;
+
+  char *leak = "[LEAK   ]\t\t";
+  pthread_mutex_lock(&glock);
+  for(int i = 0; i<HASH_SIZE; i++){
+    if(hash_t[i].ptr != NULL){
+      size_a = snprintf(buffer_addr, size_buffer_memaddr, "%p", hash_t[i].ptr);
+      size_s = snprintf(buffer_size, size_buffer_bytes_allocated, "%zu", hash_t[i].user_size);
+      total_leaked_bytes_add += hash_t[i].user_size;
+      write(fd, leak, strlen(leak));
+      write(fd, buffer_addr, size_a);
+      write(fd, "\t(", 2);
+      write(fd, buffer_size, size_s);
+      write(fd, " Bytes)\n", 8);
+      leaks++;
     }
+  }
+  pthread_mutex_unlock(&glock);
 
-    int size_buffer_bytes_allocated = 21;
-    int size_buffer_memaddr = 19;
-
-    int size_a;
-    int size_s;
-
-    char buffer_addr[19];
-    char buffer_size[21];
-    char total_leaked_bytes[21];
-
-    size_t total_leaked_bytes_add = 0;
-    int leaks = 0;
-
-    char *leak = "[LEAK   ]\t\t";
-    for(int i = 0; i<HASH_SIZE; i++){
-      if(hash_t[i].ptr != NULL){
-        size_a = snprintf(buffer_addr, size_buffer_memaddr, "%p", hash_t[i].ptr);
-        size_s = snprintf(buffer_size, size_buffer_bytes_allocated, "%zu", hash_t[i].user_size);
-        total_leaked_bytes_add += hash_t[i].user_size;
-        write(fd, leak, strlen(leak));
-        write(fd, buffer_addr, size_a);
-        write(fd, "\t(", 2);
-        write(fd, buffer_size, size_s);
-        write(fd, " Bytes)\n", 8);
-        leaks++;
-      }
-    }
-
-    if(leaks==0){
-      write(fd,"\nTotal leaked bytes: 0B\n",24);
-    }else{
-      write(fd,"Total leaked bytes: ",20);
-      int bytes_leaked_total = snprintf(total_leaked_bytes, 21, "%zu",total_leaked_bytes_add);
-      write(fd,total_leaked_bytes,bytes_leaked_total);
-      write(fd,"B\n",2);
-    }
+  if(leaks==0){
+    write(fd,"\nTotal leaked bytes: 0B\n",24);
+  }else{
+    write(fd,"Total leaked bytes: ",20);
+    int bytes_leaked_total = snprintf(total_leaked_bytes, 21, "%zu",total_leaked_bytes_add);
+    write(fd,total_leaked_bytes,bytes_leaked_total);
+    write(fd,"B\n",2);
+  }
 
 
-    bool runOnceStack = false;
-    if(free_mem){
-      for(int i=0;i<HASH_SIZE;i++){
-         //variable to run header prompt "--ALL LEAKS FREED--" only once
-         static bool runOnce = false;
-         if(hash_t[i].ptr!=NULL){
-            if(!runOnce){
-                write(fd,"\n--ALL LEAKS FREED--\n",21);
-                runOnce = true;
-                runOnceStack = true;
-            }
-            free(hash_t[i].ptr);
-         }
-      }
-       if(runOnceStack){
-            write(fd,"Total freed bytes: ",19);
-            size_t bytes_leaked_total = snprintf(total_leaked_bytes, 21, "%zu", total_leaked_bytes_add);
-            write(fd, total_leaked_bytes, bytes_leaked_total);
-            write(fd, "B\n", 2);
+  bool runOnceStack = false;
+  if(free_mem){
+    pthread_mutex_lock(&glock);
+    for(int i=0;i<HASH_SIZE;i++){
+        //variable to run header prompt "--ALL LEAKS FREED--" only once
+        static bool runOnce = false;
+        if(hash_t[i].ptr!=NULL){
+          if(!runOnce){
+              write(fd,"\n--ALL LEAKS FREED--\n",21);
+              runOnce = true;
+              runOnceStack = true;
+          }
+          free(hash_t[i].ptr);
         }
+    }
+    pthread_mutex_unlock(&glock);
+
+    if(runOnceStack){
+        write(fd,"Total freed bytes: ",19);
+        size_t bytes_leaked_total = snprintf(total_leaked_bytes, 21, "%zu", total_leaked_bytes_add);
+        write(fd, total_leaked_bytes, bytes_leaked_total);
+        write(fd, "B\n", 2);
     }
   }
 }
