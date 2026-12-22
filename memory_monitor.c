@@ -514,6 +514,13 @@ long syscall(long number,...){
 
     char status_buffer[4096];
     int status_fd = open("/proc/self/status", O_RDONLY, S_IRUSR);
+    if(status_fd == -1){
+      char *thread_count_failed_error = "(*) Failed to check how many threads are using the program";
+      write(fd, thread_count_failed_error, strlen(thread_count_failed_error));
+      pthread_mutex_unlock(&glock);
+      return real_syscall(number,arg1,arg2,arg3,arg4,arg5,arg6);
+    }
+
     size_t size = read(status_fd, status_buffer, 4096);
     status_buffer[size] = '\0';
     char *p = strstr(status_buffer, "Threads:");
