@@ -1,3 +1,5 @@
+#define _GNU_SOURCE
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <dlfcn.h>
@@ -11,7 +13,6 @@
 #include <fcntl.h>
 #include <libgen.h>
 #include <pthread.h>
-#define _GNU_SOURCE
 
 #define BUMP_ALLOC 4096
 #define HASH_SIZE 51200 
@@ -39,8 +40,7 @@ static bool unistd_exit_initialize;
 static bool stdlib_exit_initialize;
 static bool syscall_exit_initialize;
 
-//Static Variables for environment variables (logs and free)
-static bool free_mem;
+//Static Variable for environment variable (logs)
 static bool log_mem;
 
 //file descriptor of the log file
@@ -88,19 +88,8 @@ static pthread_once_t mem_leak_lock = PTHREAD_ONCE_INIT;
 
 /* first operations the program executes */
 static void __attribute__((constructor)) initialize(int argc, char *argv[]){
-  char *env_free = getenv("MM_FREE");
   char *env_log = getenv("MM_LOG");
  
-  if(env_free){
-    if(strcmp(env_free, "1") == 0){
-      free_mem = true;
-    }else{
-      free_mem = false;
-    }
-  }else{
-    free_mem = false;
-  }
-
   pid_t pid = getpid();
   char program_name[strlen(basename(argv[0])) + 1];
   strcpy(program_name, basename(argv[0]));
@@ -452,9 +441,10 @@ void free(void *ptr){
 
     pthread_mutex_unlock(&glock);
   }
+
   hash_del(&free_log);
 
-  if(log_mem){
+  if(log_mem && ptr != NULL){
     custom_write(&free_log);
   }
 
@@ -527,6 +517,7 @@ long syscall(long number,...){
 
 /* Function that handles memory leaks prompts */
 static void call_mem_leak(void){
+  pthread_mutex_lock(&glock);
   if(log_mem){
     char *title="\n\n-------MEMORY LEAKS-------\n";
     write(fd,title,strlen(title));
@@ -549,7 +540,6 @@ static void call_mem_leak(void){
   int leaks = 0;
 
   char *leak = "[LEAK   ]\t\t";
-  pthread_mutex_lock(&glock);
   for(int i = 0; i<HASH_SIZE; i++){
     if(hash_t[i].ptr != NULL){
       size_a = snprintf(buffer_addr, size_buffer_memaddr, "%p", hash_t[i].ptr);
@@ -563,7 +553,6 @@ static void call_mem_leak(void){
       leaks++;
     }
   }
-  pthread_mutex_unlock(&glock);
 
   if(leaks==0){
     write(fd,"\nTotal leaked bytes: 0B\n",24);
@@ -572,32 +561,6 @@ static void call_mem_leak(void){
     int bytes_leaked_total = snprintf(total_leaked_bytes, 21, "%zu",total_leaked_bytes_add);
     write(fd,total_leaked_bytes,bytes_leaked_total);
     write(fd,"B\n",2);
-  }
-
-
-  bool runOnceStack = false;
-  if(free_mem){
-    pthread_mutex_lock(&glock);
-    for(int i=0;i<HASH_SIZE;i++){
-        //variable to run header prompt "--ALL LEAKS FREED--" only once
-        static bool runOnce = false;
-        if(hash_t[i].ptr!=NULL){
-          if(!runOnce){
-              write(fd,"\n--ALL LEAKS FREED--\n",21);
-              runOnce = true;
-              runOnceStack = true;
-          }
-          free(hash_t[i].ptr);
-        }
-    }
-    pthread_mutex_unlock(&glock);
-
-    if(runOnceStack){
-        write(fd,"Total freed bytes: ",19);
-        size_t bytes_leaked_total = snprintf(total_leaked_bytes, 21, "%zu", total_leaked_bytes_add);
-        write(fd, total_leaked_bytes, bytes_leaked_total);
-        write(fd, "B\n", 2);
-    }
   }
 }
 
