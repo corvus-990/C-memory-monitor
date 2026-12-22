@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 
+#include "stoi.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <dlfcn.h>
@@ -504,6 +505,8 @@ long syscall(long number,...){
 
     pthread_mutex_unlock(&glock);
   }
+
+
   if(number == SYS_exit_group){
     pthread_once(&mem_leak_lock, call_mem_leak);
     return real_syscall(number,arg1,arg2,arg3,arg4,arg5,arg6);
@@ -526,16 +529,14 @@ long syscall(long number,...){
     char *p = strstr(status_buffer, "Threads:");
     long number_of_threads_index = p+9-status_buffer;
 
-    pthread_mutex_unlock(&glock);
-
-    /*ik the issue is what if its 100-199 threads or any decimal starting with 1, it will think its only one thread, ima fix it later*/
     /*This is the actual number of threads, im checking if this is truly the last thread to print the report*/
-    int number_of_threads_count = status_buffer[number_of_threads_index] - '0';
+    int number_of_threads_count = stoi(&p[number_of_threads_index], '\n');
+
+    pthread_mutex_unlock(&glock);
 
     if( number_of_threads_count == 1 ){
       call_mem_leak();
     }
-
     return real_syscall(number,arg1,arg2,arg3,arg4,arg5,arg6);
   }
   else{
