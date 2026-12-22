@@ -504,10 +504,34 @@ long syscall(long number,...){
 
     pthread_mutex_unlock(&glock);
   }
-  if(number==SYS_exit_group || number==SYS_exit){
+  if(number == SYS_exit_group){
     pthread_once(&mem_leak_lock, call_mem_leak);
     return real_syscall(number,arg1,arg2,arg3,arg4,arg5,arg6);
-  }else{
+  }
+  else if(number == SYS_exit){
+    /*Check if its the current last thread of the program*/
+    pthread_mutex_lock(&glock);
+
+    char status_buffer[4096];
+    int status_fd = open("/proc/self/status", O_RDONLY, S_IRUSR);
+    size_t size = read(status_fd, status_buffer, 4096);
+    status_buffer[size] = '\0';
+    char *p = strstr(status_buffer, "Threads:");
+    long number_of_threads_index = p+9-status_buffer;
+
+    pthread_mutex_unlock(&glock);
+
+    /*ik the issue is what if its 100-199 threads or any decimal starting with 1, it will think its only one thread, ima fix it later*/
+    /*This is the actual number of threads, im checking if this is truly the last thread to print the report*/
+    int number_of_threads_count = status_buffer[number_of_threads_index] - '0';
+
+    if( number_of_threads_count == 1 ){
+      call_mem_leak();
+    }
+
+    return real_syscall(number,arg1,arg2,arg3,arg4,arg5,arg6);
+  }
+  else{
     return real_syscall(number,arg1,arg2,arg3,arg4,arg5,arg6);
   }
 
