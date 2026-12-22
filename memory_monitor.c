@@ -530,7 +530,7 @@ long syscall(long number,...){
     long number_of_threads_index = p+9-status_buffer;
 
     /*This is the actual number of threads, im checking if this is truly the last thread to print the report*/
-    int number_of_threads_count = stoi(&p[number_of_threads_index], '\n');
+    int number_of_threads_count = stoi(&status_buffer[number_of_threads_index], '\n');
 
     pthread_mutex_unlock(&glock);
 
