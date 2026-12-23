@@ -1,6 +1,11 @@
 #define _GNU_SOURCE
 
-#include "stoi.h"
+/*
+ * Using Google's linux-syscall-support (BSD-3-Clause) to invoke
+ * sys_gettid() directly via inline assembly, bypassing our syscall wrapper.
+*/
+#include "../third_party/lss/linux_syscall_support.h"
+#include "../libs/stoi.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <dlfcn.h>
@@ -15,6 +20,7 @@
 #include <libgen.h>
 #include <pthread.h>
 
+ 
 #define BUMP_ALLOC 4096
 #define HASH_SIZE 51200 
 #define M 0
@@ -31,15 +37,22 @@ typedef struct{
   void *old_ptr;
 }mem_log;
 
+/* structure for the bump allocator, so that no other thread can allocate in the bump if 
+ * the actual thread is in the process of allocating.   */
+typedef struct{
+  bool get_in;
+  pid_t tid;
+}bump_check;
+
 /* All static variabes declaratioins made to let dlsym first allocate data in the bump allocator instead of triggering an infinite*
  * recursion using malloc. For each first time getting called for any of these functions, it never goes back to it again.       */
-static bool malloc_initialize;
-static bool free_initialize;
-static bool realloc_initialize;
-static bool calloc_initialize;
-static bool unistd_exit_initialize;
-static bool stdlib_exit_initialize;
-static bool syscall_exit_initialize;
+static bump_check malloc_initialize;
+static bump_check free_initialize;
+static bump_check realloc_initialize;
+static bump_check calloc_initialize;
+static bump_check unistd_exit_initialize;
+static bump_check stdlib_exit_initialize;
+static bump_check syscall_exit_initialize;
 
 //Static Variable for environment variable (logs)
 static bool log_mem;
@@ -287,7 +300,7 @@ static void custom_write(mem_log *log)
 void *malloc(size_t bytes)
 {
   mem_log malloc_log={false,0,NULL,M,NULL};
-  if(malloc_initialize || free_initialize || realloc_initialize || calloc_initialize || unistd_exit_initialize || stdlib_exit_initialize || syscall_exit_initialize){
+  if((malloc_initialize.get_in && malloc_initialize.tid == sys_gettid())|| (free_initialize.get_in && free_initialize.tid == sys_gettid()) || (realloc_initialize.get_in && realloc_initialize.tid == sys_gettid()) || (calloc_initialize.get_in && calloc_initialize.tid == sys_gettid()) || (unistd_exit_initialize.get_in && unistd_exit_initialize.tid == sys_gettid()) || (stdlib_exit_initialize.get_in && stdlib_exit_initialize.tid == sys_gettid()) || (syscall_exit_initialize.get_in && syscall_exit_initialize.tid == sys_gettid())){
     static int offset;
     void *send=&bump_malloc[offset];
     offset+=bytes;
@@ -296,9 +309,11 @@ void *malloc(size_t bytes)
   if(!real_malloc){
       pthread_mutex_lock(&glock);
 
-      malloc_initialize=1;
+      malloc_initialize.get_in = true;
+      malloc_initialize.tid = sys_gettid();
       real_malloc= (void *(*)(size_t))dlsym(RTLD_NEXT,"malloc");
-      malloc_initialize=0;
+      malloc_initialize.get_in = false;
+      malloc_initialize.tid = -1;
 
       pthread_mutex_unlock(&glock);
   }
@@ -325,7 +340,8 @@ void *malloc(size_t bytes)
 /* Calloc function wrapper */
 void *calloc(size_t blocks,size_t bytes){
   mem_log calloc_log={false,0,NULL,C,NULL};
-  if(calloc_initialize || realloc_initialize || free_initialize || malloc_initialize || unistd_exit_initialize || stdlib_exit_initialize || syscall_exit_initialize){
+
+  if((malloc_initialize.get_in && malloc_initialize.tid == sys_gettid())|| (free_initialize.get_in && free_initialize.tid == sys_gettid()) || (realloc_initialize.get_in && realloc_initialize.tid == sys_gettid()) || (calloc_initialize.get_in && calloc_initialize.tid == sys_gettid()) || (unistd_exit_initialize.get_in && unistd_exit_initialize.tid == sys_gettid()) || (stdlib_exit_initialize.get_in && stdlib_exit_initialize.tid == sys_gettid()) || (syscall_exit_initialize.get_in && syscall_exit_initialize.tid == sys_gettid())){
     static int offset;
     void *send=&bump_calloc[offset];
     offset+=(int)(bytes * blocks);
@@ -334,9 +350,11 @@ void *calloc(size_t blocks,size_t bytes){
   if(!real_calloc){
     pthread_mutex_lock(&glock);
 
-    calloc_initialize=1;
+    calloc_initialize.get_in = true;
+    calloc_initialize.tid = sys_gettid();
     real_calloc=(void *(*)(size_t,size_t))dlsym(RTLD_NEXT,"calloc");
-    calloc_initialize=0;
+    calloc_initialize.get_in = false;
+    calloc_initialize.tid = -1;
 
     pthread_mutex_unlock(&glock);
   }
@@ -366,9 +384,11 @@ void *realloc(void *ptr,size_t bytes){
   if(!real_realloc){
     pthread_mutex_lock(&glock);
 
-    realloc_initialize=1;
+    realloc_initialize.get_in = true;
+    realloc_initialize.tid = sys_gettid();
     real_realloc=(void *(*)(void *,size_t))dlsym(RTLD_NEXT,"realloc");
-    realloc_initialize=0;
+    realloc_initialize.get_in = false;
+    realloc_initialize.tid = -1;
 
     pthread_mutex_unlock(&glock);
   }
@@ -436,9 +456,11 @@ void free(void *ptr){
   if(!real_free){
     pthread_mutex_lock(&glock);
 
-    free_initialize=1;
+    free_initialize.get_in = true;
+    free_initialize.tid = sys_gettid();
     real_free=(void (*)(void *))dlsym(RTLD_NEXT,"free");
-    free_initialize=0;
+    free_initialize.get_in = false;
+    free_initialize.tid = -1;
 
     pthread_mutex_unlock(&glock);
   }
@@ -459,9 +481,11 @@ void _exit(int status){
   if(!real_uniExit){
     pthread_mutex_lock(&glock);
 
-    unistd_exit_initialize=1;
+    unistd_exit_initialize.get_in = true;
+    unistd_exit_initialize.tid = sys_gettid();
     real_uniExit=(void(*)(int))dlsym(RTLD_NEXT,"_exit");
-    unistd_exit_initialize=0;
+    unistd_exit_initialize.get_in = false;
+    unistd_exit_initialize.tid = -1;
 
     pthread_mutex_unlock(&glock);
   }
@@ -475,9 +499,11 @@ void _Exit(int status){
   if(!real_stdExit){
     pthread_mutex_lock(&glock);
 
-    stdlib_exit_initialize=1;
+    stdlib_exit_initialize.get_in = true;
+    stdlib_exit_initialize.tid = sys_gettid();
     real_stdExit=(void(*)(int))dlsym(RTLD_NEXT,"_Exit");
-    stdlib_exit_initialize=0;
+    stdlib_exit_initialize.get_in = false;
+    stdlib_exit_initialize.tid = -1;
 
     pthread_mutex_unlock(&glock);
   }
@@ -499,9 +525,11 @@ long syscall(long number,...){
   if(!real_syscall){
     pthread_mutex_lock(&glock);
 
-    syscall_exit_initialize=1;
+    syscall_exit_initialize.get_in = true;
+    syscall_exit_initialize.tid = sys_gettid();
     real_syscall=(long(*)(long,...))dlsym(RTLD_NEXT,"syscall");
-    syscall_exit_initialize=0;
+    syscall_exit_initialize.get_in = false;
+    syscall_exit_initialize.tid = -1;
 
     pthread_mutex_unlock(&glock);
   }
