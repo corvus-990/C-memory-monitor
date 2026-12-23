@@ -92,7 +92,7 @@ Total leaked bytes: 20B
 
 ## Configuration
 
-`HASH_SIZE` in `memory_monitor.c` sets the capacity of the tracking table. The default is 51,200 entries, which takes about 2.0 MB.
+`HASH_SIZE` in [src/memory_monitor.c](src/memory_monitor.c) sets the capacity of the tracking table. The default is 51,200 entries, which takes about 2.0 MB.
 
 The table does not grow, so `HASH_SIZE` must be larger than the highest number of blocks the program has allocated at the same time. Increase it and rebuild before monitoring allocation-heavy programs. If the targeted program allocates a bigger number of blocks than the hash table's capacity, the monitor will simply print an error message to the log file and will only track the allocations tracked in the table. The target program will not be aborted and will continue its run as expected.
 
