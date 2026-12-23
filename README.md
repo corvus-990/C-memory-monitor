@@ -12,7 +12,7 @@ The target program does not need to be recompiled or relinked because this is a 
 - Leak report at exit, listing each unfreed block and the total bytes leaked
 - Report is still printed when the program exits through `_exit()`, `_Exit()` or a raw `exit` / `exit_group` syscall
 - Optional logging mode that logs every single allocation and deallocations with address and size at runtime
-- A single C file with no dependencies beyond glibc
+- No external dependencies, Bundles Google's single header (BSD-3-Clause) in [third_party/lss](third_party/lss) for raw syscalls.
 
 ## Requirements
 
