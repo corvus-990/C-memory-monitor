@@ -612,15 +612,35 @@ long syscall(long number,...){
     char status_buffer[4096];
     int status_fd = open("/proc/self/status", O_RDONLY, S_IRUSR);
     if(status_fd == -1){
-      char *thread_count_failed_error = "(*) Failed to check how many threads are using the program";
+      char *thread_count_failed_error = "(*) FAILED TO OPEN /proc/self/status";
       write(fd, thread_count_failed_error, strlen(thread_count_failed_error));
       pthread_mutex_unlock(&glock);
       return real_syscall(number,arg1,arg2,arg3,arg4,arg5,arg6);
     }
 
     size_t size = read(status_fd, status_buffer, 4096);
-    status_buffer[size] = '\0';
+    if(size == -1){
+      char *read_fail = "(*) READING /proc/self/status FAILED\n";
+      write(fd, read_fail, strlen(read_fail));
+      close(status_fd);
+      pthread_mutex_unlock(&glock);
+      return real_syscall(number,arg1,arg2,arg3,arg4,arg5,arg6);
+    }
+
+    if(size == 4096){
+      status_buffer[size-1] = '\0';
+    }else{
+      status_buffer[size] = '\0';
+    }
+
     char *pointing_to_threads_count = strstr(status_buffer, "Threads:");
+    if(pointing_to_threads_count == NULL){
+      char *threads_count_search_fail = "(*) SEARCH FOR 'Thread:' NOT FOUND IN /proc/self/status\n";
+      write(fd, threads_count_search_fail, strlen(threads_count_search_fail));
+      close(status_fd);
+      pthread_mutex_unlock(&glock);
+      return real_syscall(number,arg1,arg2,arg3,arg4,arg5,arg6);
+    }
     long number_of_threads_index = pointing_to_threads_count + 9 - status_buffer;
 
     /*This is the actual number of threads, im checking if this is truly the last thread to print the report*/
@@ -628,6 +648,13 @@ long syscall(long number,...){
 
     /*Now checking whether the state of the main thread is zombie*/
     char *pointing_to_state = strstr(status_buffer, "State:");
+    if(pointing_to_state == NULL){
+      char *state_search_fail = "(*) SEARCH FOR 'State:' NOT FOUND IN /proc/self/status\n";
+      write(fd, state_search_fail, strlen(state_search_fail));
+      close(status_fd);
+      pthread_mutex_unlock(&glock);
+      return real_syscall(number,arg1,arg2,arg3,arg4,arg5,arg6);
+    }
     pointing_to_state = pointing_to_state + 7;
 
     close(status_fd);
