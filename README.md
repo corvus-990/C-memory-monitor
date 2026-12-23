@@ -100,7 +100,7 @@ The table does not grow, so `HASH_SIZE` must be larger than the highest number o
 
 - **Programs that close stderr at exit.** **This limitation happens only if the log file was failed to be created or opened.** GNU coreutils such as `ls` and `cat` close stdout and stderr before library destructors run. Their allocations are traced, but the final leak report is lost.
 - **Abnormal termination.** No report is printed if the program is killed by a signal or calls `abort()`.
-- **Threads.** The table and the log buffers are shared without locking. Use it on single-threaded programs only **(I am working on adding thread safety)**.
 - **Allocator coverage.** Only `malloc`, `calloc`, `realloc` and `free` are intercepted. Memory obtained through `aligned_alloc`, `posix_memalign` or `mmap` is not tracked.
 - **Dynamic linking.** Statically linked binaries never run the dynamic loader, and the loader ignores `LD_PRELOAD` for setuid/setgid for security reasons.
 - **Real leaks vs still reachable memory.** The monitor does not differentiate between still reachable memory and real memory leaks, every non freed heap allocation is marked as a memory leak. **(Will work on fixing that)**
+- **Exiting main thread with raw syscall(SYS_exit,0):** If the main thread exits with a **raw** syscall SYS_exit and the rest of other threads or the actual last thread does not exit with the syscall the report will not be printed. It is a rare case but still a limitation. Generally speaking if someone kills the main thread it is done with `pthread_exit`, which does not cause any issue and prints the report successfully. 
