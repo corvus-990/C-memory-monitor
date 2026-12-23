@@ -628,6 +628,8 @@ static void call_mem_leak(void){
     write(fd,total_leaked_bytes,bytes_leaked_total);
     write(fd,"B\n",2);
   }
+
+  pthread_mutex_unlock(&glock);
 }
 
 /* Always calls memory leaks logs prompts at the end of a program */
