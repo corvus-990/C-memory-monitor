@@ -526,15 +526,21 @@ long syscall(long number,...){
 
     size_t size = read(status_fd, status_buffer, 4096);
     status_buffer[size] = '\0';
-    char *p = strstr(status_buffer, "Threads:");
-    long number_of_threads_index = p+9-status_buffer;
+    char *pointing_to_threads_count = strstr(status_buffer, "Threads:");
+    long number_of_threads_index = pointing_to_threads_count + 9 - status_buffer;
 
     /*This is the actual number of threads, im checking if this is truly the last thread to print the report*/
     int number_of_threads_count = stoi(&status_buffer[number_of_threads_index], '\n');
 
+    /*Now checking whether the state of the main thread is zombie*/
+    char *pointing_to_state = strstr(status_buffer, "State:");
+    pointing_to_state = pointing_to_state + 7;
+
+    close(status_fd);
+
     pthread_mutex_unlock(&glock);
 
-    if( number_of_threads_count == 1 ){
+    if( number_of_threads_count == 1  || (*pointing_to_state == 'Z' && number_of_threads_count == 2)){
       call_mem_leak();
     }
     return real_syscall(number,arg1,arg2,arg3,arg4,arg5,arg6);
