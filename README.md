@@ -4,9 +4,6 @@ A lightweight memory leak detector for Linux, written in C. It is loaded into a 
 
 Reporting each block is optional and can be enabled by setting the environment variable `MM_LOG` to `1`, `0` just keeps it disabled or just don't declare it at all.
 
-Freeing the leaked memory is also optional and can be enabled by setting the environment variable `MM_FREE` to `1`, `0` also just keeps it disabled or you can just not declare the variable at all.
-
-
 The target program does not need to be recompiled or relinked because this is a dynamic library.
 
 ## Features
@@ -14,9 +11,8 @@ The target program does not need to be recompiled or relinked because this is a 
 - Live trace of every allocation and deallocation, with address and size
 - Leak report at exit, listing each unfreed block and the total bytes leaked
 - Report is still printed when the program exits through `_exit()`, `_Exit()` or a raw `exit` / `exit_group` syscall
-- Optional free mode that releases the leaked blocks before the program ends
 - Optional logging mode that logs every single allocation and deallocations with address and size at runtime
-- A single C file with no dependencies beyond glibc
+- No external dependencies, Bundles Google's single header (BSD-3-Clause) in [third_party/lss](third_party/lss) for raw syscalls.
 
 ## Requirements
 
@@ -38,21 +34,15 @@ Preload the library when starting the program you want to check:
 LD_PRELOAD=./mm.so ./your_program
 ```
 
-To also free the leaked blocks at exit, set the environment variable `MM_FREE=1`:
-
-```sh
-MM_FREE=1 LD_PRELOAD=./mm.so ./your_program 
-```
-
 All output is written to a file named after the target program's name followed by its process id (`<name>_<pid>.log`), so it can be kept apart from the program's own output:
 
 ```sh
 MM_LOG=1 LD_PRELOAD=./mm.so ./your_program 
 ```
 
-**MM_LOG is an environment variable that is optionally declared, MM_LOG=1 will print all logs to the log file `<name>_<pid>.log` and MM_LOG=0 or no declaration will by default not print the logs but will still print found leaks and freed leaks (if enabled)**
+**MM_LOG is an environment variable that is optionally declared, MM_LOG=1 will print all logs to the log file `<name>_<pid>.log` and MM_LOG=0 or no declaration will by default not print the logs but will still print found leaks.**
 
-**If creation of the log file fails the program will print an error message to stderr and will report logs (if enabled) and the cleanup (if enabled) to stderr.**
+**If creation of the log file fails the program will print an error message to stderr and will report logs (if enabled) to stderr.**
 
 ## Example
 
@@ -80,23 +70,6 @@ MM_LOG=1 LD_PRELOAD=./mm.so ./leaky
 [LEAK   ]               0x5633b2ae03b0  (20 Bytes)
 Total leaked bytes: 20B
 ```
-
-With the `MM_FREE=1`, the same report is followed by the cleanup:
-
-```sh
-MM_LOG=1 MM_FREE=1 LD_PRELOAD=./mm.so ./leaky 
-```
-
-```text
--------MEMORY LEAKS-------
-[LEAK   ]               0x5602279b73b0  (20 Bytes)
-Total leaked bytes: 20B
-
---ALL LEAKS FREED--
-[FREE   ]       0x5602279b73b0
-Total freed bytes: 20B
-```
-
 ### Reading the trace
 
 | Line | Meaning |
@@ -119,7 +92,7 @@ Total freed bytes: 20B
 
 ## Configuration
 
-`HASH_SIZE` in `memory_monitor.c` sets the capacity of the tracking table. The default is 51,200 entries, which takes about 2.0 MB.
+`HASH_SIZE` in [src/memory_monitor.c](src/memory_monitor.c) sets the capacity of the tracking table. The default is 51,200 entries, which takes about 2.0 MB.
 
 The table does not grow, so `HASH_SIZE` must be larger than the highest number of blocks the program has allocated at the same time. Increase it and rebuild before monitoring allocation-heavy programs. If the targeted program allocates a bigger number of blocks than the hash table's capacity, the monitor will simply print an error message to the log file and will only track the allocations tracked in the table. The target program will not be aborted and will continue its run as expected.
 
@@ -127,7 +100,7 @@ The table does not grow, so `HASH_SIZE` must be larger than the highest number o
 
 - **Programs that close stderr at exit.** **This limitation happens only if the log file was failed to be created or opened.** GNU coreutils such as `ls` and `cat` close stdout and stderr before library destructors run. Their allocations are traced, but the final leak report is lost.
 - **Abnormal termination.** No report is printed if the program is killed by a signal or calls `abort()`.
-- **Threads.** The table and the log buffers are shared without locking. Use it on single-threaded programs only **(I am working on adding thread safety)**.
 - **Allocator coverage.** Only `malloc`, `calloc`, `realloc` and `free` are intercepted. Memory obtained through `aligned_alloc`, `posix_memalign` or `mmap` is not tracked.
 - **Dynamic linking.** Statically linked binaries never run the dynamic loader, and the loader ignores `LD_PRELOAD` for setuid/setgid for security reasons.
 - **Real leaks vs still reachable memory.** The monitor does not differentiate between still reachable memory and real memory leaks, every non freed heap allocation is marked as a memory leak. **(Will work on fixing that)**
+- **Exiting main thread with raw syscall(SYS_exit,0):** If the main thread exits with a **raw** syscall SYS_exit and the rest of other threads or the actual last thread does not exit with the syscall the report will not be printed. It is a rare case but still a limitation. Generally speaking if someone kills the main thread it is done with `pthread_exit`, which does not cause any issue and prints the report successfully. 
