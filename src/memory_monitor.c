@@ -92,6 +92,7 @@ long syscall(long, ...);
 static void call_mem_leak(void);
 static int hash_insert(mem_log *);
 static int hash_del(mem_log *);
+static void* hash_search(void *);
 
 /*Global mutex || Thread safety*/
 static pthread_mutex_t glock = PTHREAD_MUTEX_INITIALIZER;
@@ -136,6 +137,41 @@ static void __attribute__((constructor)) initialize(int argc, char *argv[]){
   }else{
     log_mem = false;
   }
+}
+
+/*
+ *searches the size, this function is used for realloc to give back the actual size of the 
+ *pointer if the reallocation fails.
+ *If the search fails the function returns the ptr that has been sent.
+ *If it succeeds it sends a pointer to the hash_t slot.
+*/
+static void* hash_search(void *ptr){
+  pthread_mutex_lock(&glock);
+
+  int slot = (uintptr_t)ptr % HASH_SIZE;
+  int search = 0;
+  do{
+    if(hash_t[slot].ptr == ptr){
+      pthread_mutex_unlock(&glock);
+      return &hash_t[slot];
+    }
+    else if(slot+1 == HASH_SIZE){
+      slot = 0;
+      search++;
+    }
+    else{
+      slot++;
+      search++;
+    }
+
+    if((!hash_t[slot].tomb && hash_t[slot].ptr == NULL) || search == HASH_SIZE){
+      pthread_mutex_unlock(&glock);
+      return ptr;
+    }
+    
+  }while(slot < HASH_SIZE);
+  pthread_mutex_unlock(&glock);
+  return ptr;
 }
 
 /* Insertion of allocations to the hash table */
@@ -214,7 +250,7 @@ static int hash_del(mem_log *log){
       pthread_mutex_unlock(&glock);
       return -1;
     }else{
-      slot=((uintptr_t)(log->old_ptr)) % HASH_SIZE;
+      slot = ((uintptr_t)(log->old_ptr)) % HASH_SIZE;
       do{
         if(hash_t[slot].ptr == log->old_ptr){
           hash_t[slot].tomb = true;
@@ -392,16 +428,55 @@ void *realloc(void *ptr,size_t bytes){
 
     pthread_mutex_unlock(&glock);
   }
-  void *ret_ptr=real_realloc(ptr,bytes);
+  mem_log realloc_log={false,0,NULL,R,NULL};
+
+  /*deleting address now to make sure nobody allocates the address before i delete it off the table*/
+  bool ptr_nonexistant;
+  void *ptr_or_hashslot;
+  size_t ptr_block_size;
+  if(bytes == 0){
+    realloc_log.user_size = bytes;
+    realloc_log.ptr = ptr;
+    realloc_log.mode = F;
+    hash_del(&realloc_log);
+  }
+  else if(ptr != NULL){
+    int tmp;
+    realloc_log.ptr = &tmp;
+    realloc_log.user_size = bytes;
+    realloc_log.mode = R;
+    realloc_log.old_ptr = ptr;
+
+    /*Safety net if pointer allocation fails*/
+    ptr_or_hashslot = hash_search(ptr);
+    if(ptr_or_hashslot == ptr){
+      ptr_nonexistant = true;
+    }
+    else{
+      ptr_nonexistant = false;
+      ptr_block_size = ((mem_log*)ptr_or_hashslot)->user_size;
+    }
+    /**********************/
+
+    hash_del(&realloc_log);
+  }
+  /***************/
+
+  void *ret_ptr = real_realloc(ptr,bytes);
 
   /*No logging if malloc fails*/
   if(ret_ptr == NULL && bytes != 0){
+    if(ptr != NULL && !ptr_nonexistant){
+      realloc_log.ptr = realloc_log.old_ptr;
+      realloc_log.user_size = ptr_block_size;
+      realloc_log.old_ptr = NULL;
+      hash_insert(&realloc_log);
+    }
     char *failed_allocation = "(*) FAILED REALLOC ALLOCATION\n";
     write(fd, failed_allocation, strlen(failed_allocation));
     return ret_ptr;
   }
-
-  mem_log realloc_log={false,0,NULL,R,NULL};
+  
   if(ptr == NULL){
     realloc_log.user_size=bytes;
     realloc_log.ptr=ret_ptr;
@@ -414,12 +489,7 @@ void *realloc(void *ptr,size_t bytes){
 
     return ret_ptr;
   }
-  else if(bytes==0){
-    realloc_log.user_size=bytes;
-    realloc_log.ptr=ptr;
-    realloc_log.mode=F;
-    hash_del(&realloc_log);
-
+  else if(bytes == 0){
     if(log_mem){
       custom_write(&realloc_log);
     }
@@ -427,11 +497,7 @@ void *realloc(void *ptr,size_t bytes){
     return ret_ptr;
   }
   else{
-    realloc_log.user_size=bytes;
-    realloc_log.ptr=ret_ptr;
-    realloc_log.mode=R;
-    realloc_log.old_ptr=ptr;
-    hash_del(&realloc_log);
+    realloc_log.ptr = ret_ptr;
     hash_insert(&realloc_log);
 
     if(log_mem){
