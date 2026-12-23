@@ -38,3 +38,4 @@ This devlog got created the 16'th of december 2026.
 
 -    Fixed buffer size being too small in the function `custom_write`, size_t has the capacity of being at most 20 digits long but because i use snprintf i added 1 byte for the null character, before the size was 14. snprintf always ends the text with \0 inside the size you give it, so if the buffer is exactly as long as the text, the last character gets cut off. Same for the memory address, the maximum size counting the 0x for hex is 18 on 64-bit systems adding up to 19 with the null character.
         
+**December 20-21**
