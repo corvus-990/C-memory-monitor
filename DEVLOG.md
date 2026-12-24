@@ -40,14 +40,14 @@ This devlog got created the 16'th of december 2026.
         
 **December 20-23**
 
--       Global mutex protects hash table operations.
+-    Global mutex protects hash table operations.
 
--       `MM_FREE` is removed because it cause errors and there is no point freeing memory at the end of a program. The Linux kernel reclaims all the killed process memory anyways.
+-    `MM_FREE` is removed because it cause errors and there is no point freeing memory at the end of a program. The Linux kernel reclaims all the killed process memory anyways.
 
--       the "`dlsym` is running" flag was visible to every thread, so the wrong thread got bump memory. Fixed by adding the lookup thread's tid and comparing it to check whether to let it take bump allocator space.
+-    The "`dlsym` is running" flag was visible to every thread, so the wrong thread got bump memory. Fixed by adding the lookup thread's tid and comparing it to check whether to let it take bump allocator space.
 
--       `syscall(SYS_exit, 0)`: made a check that verifies if the last thread is calling it since SYS_exit kills only one thread (the calling thread). The check is done by reading into the file /proc/self/status and checking for 'Threads:', it then verifies if the number of threads exceeds 1. If the number of threads is at 2, it also verifies if the main thread is a zombie thread by checking the 'State:' line in /proc/self/status. If it is the last thread thats calling, `call_mem_leak()` is executed (the report function).
+-    `syscall(SYS_exit, 0)`: made a check that verifies if the last thread is calling it since SYS_exit kills only one thread (the calling thread). The check is done by reading into the file /proc/self/status and checking for 'Threads:', it then verifies if the number of threads exceeds 1. If the number of threads is at 2, it also verifies if the main thread is a zombie thread by checking the 'State:' line in /proc/self/status. If it is the last thread thats calling, `call_mem_leak()` is executed (the report function).
 
--       `ls` and `sort` hung at exit, because the report function kept the global mutex locked then another's library destructor called `free` on the same thread. Fixed by unlocking the mutex at the end of the report.
+-    `ls` and `sort` hung at exit, because the report function kept the global mutex locked then another's library destructor called `free` on the same thread. Fixed by unlocking the mutex at the end of the report.
 
--       `realloc` race: `hash_del` deleted the old address after realloc was called, if between that time another thread calls `malloc` and allocates at that address, the `hash_del` function could end up deleting the wrong address, (The allocated one). Fixed by changing the order, first deleting the old address, saving its size using the newly made function `hash_search` in case reallocation fails then `old_ptr` is still allocated therefore re-inserted in the hash table.
+-    `realloc` race: `hash_del` deleted the old address after realloc was called, if between that time another thread calls `malloc` and allocates at that address, the `hash_del` function could end up deleting the wrong address, (The allocated one). Fixed by changing the order, first deleting the old address, saving its size using the newly made function `hash_search` in case reallocation fails then `old_ptr` is still allocated therefore re-inserted in the hash table.
